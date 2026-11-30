@@ -267,13 +267,15 @@ if (controller) {
               ${GEMINI_VOICES.map(v => `<button type="button" class="small-btn remote-gvoice-btn ${state.geminiVoice === v ? 'primary' : ''}" data-r-gvoice="${v}">${v}</button>`).join('')}
             </div>
           </div>
-          <div class="field">
-            <label class="volume-label" for="remotePitch">Pitch <output id="remotePitchVal">1.08</output></label>
-            <input id="remotePitch" type="range" min="0.5" max="1.8" step="0.04" value="1.08">
-          </div>
-          <div class="field">
-            <label class="volume-label" for="remoteRate">Speed <output id="remoteRateVal">0.94</output></label>
-            <input id="remoteRate" type="range" min="0.6" max="1.5" step="0.04" value="0.94">
+          <div id="remoteSystemPitchBox" ${state.voiceEngine !== 'system' ? 'hidden' : ''}>
+            <div class="field">
+              <label class="volume-label" for="remotePitch">Pitch <output id="remotePitchVal">1.08</output></label>
+              <input id="remotePitch" type="range" min="0.5" max="1.8" step="0.04" value="1.08">
+            </div>
+            <div class="field">
+              <label class="volume-label" for="remoteRate">Speed <output id="remoteRateVal">0.94</output></label>
+              <input id="remoteRate" type="range" min="0.6" max="1.5" step="0.04" value="0.94">
+            </div>
           </div>
           ${settingFields('remote')}
           <button class="stop" id="stop">Stop Speaking</button>
@@ -404,6 +406,7 @@ if (controller) {
     document.querySelectorAll('.remote-engine-btn').forEach(b => b.classList.toggle('primary', b.dataset.rEngine === state.voiceEngine));
     document.querySelectorAll('.remote-gvoice-btn').forEach(b => b.classList.toggle('primary', b.dataset.rGvoice === state.geminiVoice));
     if ($('#remoteGeminiPicker')) $('#remoteGeminiPicker').hidden = state.voiceEngine !== 'gemini';
+    if ($('#remoteSystemPitchBox')) $('#remoteSystemPitchBox').hidden = state.voiceEngine !== 'system';
   }
   document.querySelectorAll('.remote-engine-btn').forEach(b => {
     b.onclick = () => {
@@ -698,9 +701,17 @@ else {
           <button type="button" class="local-engine-btn ${state.voiceEngine === 'custom' ? 'primary' : ''}" data-l-engine="custom" style="flex:1">My Voice (Offline)</button>
           <button type="button" class="local-engine-btn ${state.voiceEngine === 'gemini' ? 'primary' : ''}" data-l-engine="gemini" style="flex:1">Gemini AI</button>
         </div>
-        <div class="field" id="localSystemVoiceBox">
+        <div class="field" id="localSystemVoiceBox" ${state.voiceEngine !== 'system' ? 'hidden' : ''}>
           <label for="localVoiceSelect">Device Voice (Built-in on iPad/Phone)</label>
           <select id="localVoiceSelect"><option value="">Auto (Recommended)</option></select>
+          <div class="field">
+            <label class="volume-label" for="localPitch">Pitch <output id="localPitchVal">${state.pitch.toFixed(2)}</output></label>
+            <input id="localPitch" type="range" min="0.5" max="1.8" step="0.04" value="${state.pitch}">
+          </div>
+          <div class="field">
+            <label class="volume-label" for="localRate">Speed <output id="localRateVal">${state.rate.toFixed(2)}</output></label>
+            <input id="localRate" type="range" min="0.6" max="1.5" step="0.04" value="${state.rate}">
+          </div>
         </div>
         <div class="field" id="localGeminiVoiceBox" ${state.voiceEngine !== 'gemini' ? 'hidden' : ''}>
           <label>Gemini AI Voice (Online)</label>
@@ -708,15 +719,7 @@ else {
             ${GEMINI_VOICES.map(v => `<button type="button" class="small-btn local-gvoice-btn ${state.geminiVoice === v ? 'primary' : ''}" data-l-gvoice="${v}">${v}</button>`).join('')}
           </div>
         </div>
-        <div class="field">
-          <label class="volume-label" for="localPitch">Pitch <output id="localPitchVal">${state.pitch.toFixed(2)}</output></label>
-          <input id="localPitch" type="range" min="0.5" max="1.8" step="0.04" value="${state.pitch}">
-        </div>
-        <div class="field">
-          <label class="volume-label" for="localRate">Speed <output id="localRateVal">${state.rate.toFixed(2)}</output></label>
-          <input id="localRate" type="range" min="0.6" max="1.5" step="0.04" value="${state.rate}">
-        </div>
-        <div class="field" id="localCustomVoiceBox" style="margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)">
+        <div class="field" id="localCustomVoiceBox" ${state.voiceEngine !== 'custom' ? 'hidden' : ''} style="margin-top:8px">
           <label for="recordPhraseSelect">Record or Upload Your Own Voice (100% Offline)</label>
           <select id="recordPhraseSelect">
             ${PHRASES.map(p => `<option value="${p.id}">${names[p.id] || p.id}</option>`).join('')}
@@ -837,7 +840,9 @@ else {
     if ($('#localVoiceBanner')) $('#localVoiceBanner').textContent = describeVoiceSource();
     document.querySelectorAll('.local-engine-btn').forEach(b => b.classList.toggle('primary', b.dataset.lEngine === state.voiceEngine));
     document.querySelectorAll('.local-gvoice-btn').forEach(b => b.classList.toggle('primary', b.dataset.lGvoice === state.geminiVoice));
+    if ($('#localSystemVoiceBox')) $('#localSystemVoiceBox').hidden = state.voiceEngine !== 'system';
     if ($('#localGeminiVoiceBox')) $('#localGeminiVoiceBox').hidden = state.voiceEngine !== 'gemini';
+    if ($('#localCustomVoiceBox')) $('#localCustomVoiceBox').hidden = state.voiceEngine !== 'custom';
   }
   async function refreshVoiceLists() {
     const sel = $('#localVoiceSelect');
@@ -1433,7 +1438,9 @@ function applyCommand(cmd) {
     if ($('#localVoiceBanner')) $('#localVoiceBanner').textContent = describeVoiceSource();
     document.querySelectorAll('.local-engine-btn').forEach(b => b.classList.toggle('primary', b.dataset.lEngine === state.voiceEngine));
     document.querySelectorAll('.local-gvoice-btn').forEach(b => b.classList.toggle('primary', b.dataset.lGvoice === state.geminiVoice));
+    if ($('#localSystemVoiceBox')) $('#localSystemVoiceBox').hidden = state.voiceEngine !== 'system';
     if ($('#localGeminiVoiceBox')) $('#localGeminiVoiceBox').hidden = state.voiceEngine !== 'gemini';
+    if ($('#localCustomVoiceBox')) $('#localCustomVoiceBox').hidden = state.voiceEngine !== 'custom';
     if ($('#localPitch')) { $('#localPitch').value = state.pitch; $('#localPitchVal').textContent = state.pitch.toFixed(2); }
     if ($('#localRate')) { $('#localRate').value = state.rate; $('#localRateVal').textContent = state.rate.toFixed(2); }
     publish();
