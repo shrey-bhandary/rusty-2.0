@@ -1347,7 +1347,19 @@ function command(cmd) {
 
 function connect() {
   clearTimeout(reconnectTimer);
-  if (!navigator.onLine) { connectionDown(); return; }
+  // Static/Vercel hosts & native app without a custom relay don't run /ws — don't spam WS console errors
+  if (isNativeApp || !navigator.onLine || retry >= 2) {
+    if (controller) {
+      $('#connection').classList.remove('online');
+      $('#connection').innerHTML = '<i class="dot"></i>LOCAL';
+      $('#robotStatus').textContent = 'Standalone / BLE Mode';
+      $('#remoteError').textContent = '';
+    } else {
+      $('#relayStatus').textContent = 'Standalone mode (Face, Gemini AI & offline voice ready).';
+      $('#pairingCode').textContent = ADMIN_PIN;
+    }
+    return;
+  }
   try { socket = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`); }
   catch { connectionDown(); return; }
 
@@ -1638,17 +1650,27 @@ function speakText(text, { emotion = 'happy', phraseId = null, overlay = undefin
   const generation = ++speechGeneration;
   pauseListening();
   speaking = true;
-  setEmotion(emotion);
   if (phraseId) state.lastPhrase = phraseId;
   state.lastReplyText = text;
-  state.status = 'Speaking';
-  $('#face').classList.add('speaking');
-  $('#face').classList.toggle('dancing', phraseId === 'dance');
-  showCaption(text);
+  if (state.voiceEngine === 'gemini') {
+    // Wait to animate mouth & final emotion until Gemini audio actually starts playing!
+    setEmotion('thinking');
+    state.status = 'Loading voice…';
+  }
   if (overlay) renderOverlay(overlay);
   if (game) openGame(game);
   activity();
   publish();
+
+  const onStart = () => {
+    if (generation !== speechGeneration) return;
+    setEmotion(emotion);
+    state.status = 'Speaking';
+    $('#face').classList.add('speaking');
+    $('#face').classList.toggle('dancing', phraseId === 'dance');
+    showCaption(text);
+    publish();
+  };
 
   const finish = () => {
     if (generation !== speechGeneration) return;
@@ -1665,7 +1687,7 @@ function speakText(text, { emotion = 'happy', phraseId = null, overlay = undefin
 
   speechTimer = setTimeout(() => {
     if (generation === speechGeneration) { stopActiveAudio(); finish(); }
-  }, Math.max(15000, text.length * 140));
+  }, Math.max(18000, text.length * 160));
 
   speakWithEngine({
     text,
@@ -1676,10 +1698,11 @@ function speakText(text, { emotion = 'happy', phraseId = null, overlay = undefin
     voiceName: state.voiceName,
     voiceEngine: state.voiceEngine,
     geminiVoice: state.geminiVoice,
+    onStart,
     onEnd: finish,
     onError: finish
   }).then(used => {
-    if ($('#lastVoiceUsed')) {
+    if ($('#lastVoiceUsed') && used !== 'cancelled') {
       const label = used === 'custom' ? 'Your Recorded Clip (Offline)' : used === 'gemini' ? `Gemini AI · ${state.geminiVoice} (Online)` : `Device Voice · ${state.voiceName || 'System Auto'} (Offline)`;
       $('#lastVoiceUsed').textContent = `Last played from: ${label}`;
     }

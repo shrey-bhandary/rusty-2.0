@@ -82,24 +82,33 @@ export function pickSystemVoice(preferredName = '') {
     const exact = voices.find(v => v.name === preferredName);
     if (exact) return exact;
   }
+  const local = voices.filter(v => v.localService);
+  const pool = local.length ? local : voices;
   return (
-    voices.find(v => /Rishi|Samantha|Karen|Google US English|Tessa|Moira/i.test(v.name)) ||
-    voices[0]
+    pool.find(v => /Rishi|Samantha|Karen|Daniel|Tessa|Moira|Google US English/i.test(v.name)) ||
+    pool.find(v => v.default) ||
+    pool[0]
   );
 }
 
 let activeAudio = null;
+let activeUtterance = null;
+let speakDelayTimer = null;
 let activeFetchAbort = null;
 let playSeq = 0;
 
 export function stopActiveAudio() {
   playSeq++;
+  clearTimeout(speakDelayTimer);
+  speakDelayTimer = null;
+  activeUtterance = null;
   if (activeFetchAbort) {
     try { activeFetchAbort.abort(); } catch {}
     activeFetchAbort = null;
   }
   if (activeAudio) {
     try {
+      activeAudio.onplay = null;
       activeAudio.onended = null;
       activeAudio.onerror = null;
       activeAudio.pause();
@@ -111,12 +120,11 @@ export function stopActiveAudio() {
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
       window.speechSynthesis.cancel();
-      window.speechSynthesis.resume();
     } catch {}
   }
 }
 
-function playBlob(blob, volume = 0.85, onEnd = () => {}, onError = () => {}) {
+function playBlob(blob, volume = 0.85, onStart = () => {}, onEnd = () => {}, onError = () => {}) {
   const url = URL.createObjectURL(blob);
   const audio = new Audio(url);
   audio.volume = Math.max(0, Math.min(1, volume));
@@ -125,6 +133,7 @@ function playBlob(blob, volume = 0.85, onEnd = () => {}, onError = () => {}) {
     URL.revokeObjectURL(url);
     if (activeAudio === audio) activeAudio = null;
   };
+  audio.onplay = () => { onStart(); };
   audio.onended = () => { cleanup(); onEnd(); };
   audio.onerror = () => { cleanup(); onError(); };
   audio.play().catch(() => { cleanup(); onError(); });
@@ -147,6 +156,7 @@ export async function speakWithEngine({
   voiceEngine = 'system',
   geminiVoice = 'Puck',
   geminiApiKey = '',
+  onStart = () => {},
   onEnd = () => {},
   onError = () => {}
 }) {
@@ -158,9 +168,9 @@ export async function speakWithEngine({
     const clip = await getCustomClip(phraseId);
     if (mySeq !== playSeq) return 'cancelled';
     if (clip?.blob) {
-      playBlob(clip.blob, volume, onEnd, () => {
+      playBlob(clip.blob, volume, onStart, onEnd, () => {
         if (mySeq !== playSeq) return;
-        speakSystem({ text, volume, pitch, rate, voiceName, onEnd, onError });
+        speakSystem({ text, volume, pitch, rate, voiceName, mySeq, onStart, onEnd, onError });
       });
       return 'custom';
     }
@@ -189,41 +199,49 @@ export async function speakWithEngine({
         if (mySeq !== playSeq) return 'cancelled';
         if (data.audioBase64) {
           const blob = base64ToBlob(data.audioBase64, data.mimeType || 'audio/wav');
-          playBlob(blob, volume, onEnd, () => {
+          playBlob(blob, volume, onStart, onEnd, () => {
             if (mySeq !== playSeq) return;
-            speakSystem({ text, volume, pitch, rate, voiceName, onEnd, onError });
+            speakSystem({ text, volume, pitch, rate, voiceName, mySeq, onStart, onEnd, onError });
           });
           return 'gemini';
         }
       }
     } catch {
       if (mySeq !== playSeq) return 'cancelled';
-      // Fall through cleanly to offline system voice
     }
   }
 
   if (mySeq !== playSeq) return 'cancelled';
   // 3. System Voice Switcher (100% Offline)
-  speakSystem({ text, volume, pitch, rate, voiceName, onEnd, onError });
+  speakSystem({ text, volume, pitch, rate, voiceName, mySeq, onStart, onEnd, onError });
   return 'system';
 }
 
-function speakSystem({ text, volume, pitch, rate, voiceName, onEnd, onError }) {
+function speakSystem({ text, volume, pitch, rate, voiceName, mySeq, onStart, onEnd, onError }) {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
     onError();
     return;
   }
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = 'en-US';
-  utterance.volume = Math.max(0, Math.min(1, volume));
-  utterance.pitch = Math.max(0.5, Math.min(2, pitch));
-  utterance.rate = Math.max(0.5, Math.min(2, rate));
-  const voice = pickSystemVoice(voiceName);
-  if (voice) utterance.voice = voice;
-  utterance.onend = onEnd;
-  utterance.onerror = onError;
-  try { window.speechSynthesis.resume(); } catch {}
-  window.speechSynthesis.speak(utterance);
+  // 60ms delay after cancel() prevents Chrome/Safari from silently dropping the new utterance!
+  speakDelayTimer = setTimeout(() => {
+    if (mySeq !== playSeq) return;
+    const utterance = new SpeechSynthesisUtterance(text);
+    activeUtterance = utterance;
+    utterance.lang = 'en-US';
+    utterance.volume = Math.max(0, Math.min(1, volume));
+    utterance.pitch = Math.max(0.5, Math.min(2, pitch));
+    utterance.rate = Math.max(0.5, Math.min(2, rate));
+    const voice = pickSystemVoice(voiceName);
+    if (voice) utterance.voice = voice;
+    let startedOnce = false;
+    utterance.onstart = () => { if (!startedOnce) { startedOnce = true; onStart(); } };
+    utterance.onend = () => { activeUtterance = null; onEnd(); };
+    utterance.onerror = () => { activeUtterance = null; onError(); };
+    try { window.speechSynthesis.resume(); } catch {}
+    window.speechSynthesis.speak(utterance);
+    // Fallback onStart in case a browser doesn't fire utterance.onstart
+    setTimeout(() => { if (mySeq === playSeq && !startedOnce) { startedOnce = true; onStart(); } }, 180);
+  }, 60);
 }
 
 // Simple browser microphone clip recorder for recording your own voice lines!
