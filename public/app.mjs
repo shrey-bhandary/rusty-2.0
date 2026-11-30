@@ -1455,7 +1455,8 @@ async function handleUserTranscript(transcript) {
     if (chatHistory.length > 10) chatHistory = chatHistory.slice(-10);
     speakText(ai.reply, {
       emotion: ai.emotion || 'happy',
-      overlay: ai.overlay && ai.overlay !== 'none' ? ai.overlay : undefined
+      overlay: ai.overlay && ai.overlay !== 'none' ? ai.overlay : undefined,
+      game: ai.game && ai.game !== 'none' ? ai.game : undefined
     });
     return;
   }

@@ -74,8 +74,8 @@ export const PHRASES = Object.freeze([
   { id: 'instagram', text: 'Scan the QR code on my face to follow Xenith on Instagram, and show my human friend for a shoutout!', emotion: 'love', overlay: 'qr', triggers: ['instagram', 'insta', 'follow', 'social media', 'qr code'] },
   { id: 'photo', text: 'Selfie time! Strike a pose in three, two, one, cheese!', emotion: 'love', overlay: 'photo', triggers: ['take a photo', 'selfie', 'picture', 'photo'] },
   { id: 'roast', text: 'My obstacle sensor says you have way too much main character energy today!', emotion: 'smirk', triggers: ['roast me', 'compliment me', 'roast'] },
-  { id: 'play', text: 'Game on! Let us play Rock Paper Scissors! Pick your move on my screen!', emotion: 'surprised', game: 'rps', triggers: ['play a game', 'lets play', 'let us play', 'rock paper scissors', 'play'] },
-  { id: 'trivia', text: 'Trivia time! Let us test your Xenith brain!', emotion: 'happy', game: 'trivia', triggers: ['trivia', 'quiz'] }
+  { id: 'play', text: 'Game on! Let us play Rock Paper Scissors! Pick your move on my screen!', emotion: 'surprised', game: 'rps', triggers: ['play a game', 'wanna play', 'want to play', 'play game', 'play something', 'lets play', 'let us play', 'rock paper scissors', 'play'] },
+  { id: 'trivia', text: 'Trivia time! Let us test your Xenith brain!', emotion: 'happy', game: 'trivia', triggers: ['trivia', 'quiz', 'test my knowledge'] }
 ].map(p => Object.freeze({ ...p, triggers: Object.freeze(p.triggers) })));
 
 const normalize = text => text.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -107,11 +107,22 @@ export function randomItem(list, lastIndex = -1) {
 export function buildGeminiSystemPrompt(fest = DEFAULT_FEST) {
   const f = { ...DEFAULT_FEST, ...fest };
   return [
-    `You are ${f.robotName}, the cute, witty, energetic mascot robot of ${f.festName} at ${f.collegeName}.`,
-    `Speak like a friendly, playful college fest companion in 1 to 2 short, punchy sentences (under 35 words). Never use markdown, emojis, or asterisks because your reply is spoken aloud.`,
-    `Fest details: Instagram is ${f.instagramHandle}. Schedule: ${(f.schedule || []).join('; ')}.`,
-    `Encourage visitors naturally to follow ${f.instagramHandle}, take a selfie with you, or play a quick game on your screen when it fits.`,
-    `Always respond with valid JSON only, with keys: "reply" (string), "emotion" (one of: ${EMOTIONS.join(', ')}), "gesture" (one of: ${GESTURES.join(', ')}), "overlay" (one of: ${OVERLAYS.join(', ')}), and optional "visitor" (null or {"name": string, "college": string, "instagram": string, "notes": string} ONLY if the user shared their name or something about themselves).`
+    `You are ${f.robotName}, the charismatic, witty, smart physical mascot robot built by students for ${f.festName} at ${f.collegeName}.`,
+    `PERSONA RULES:`,
+    `- Never say you are an AI language model. You are a real rolling ESP32 robot with an iPad face and waving arms at Xenith Fest.`,
+    `- Keep every reply short, natural, and fun: 1 to 2 punchy spoken sentences (under 32 words). Never use markdown, emojis, or asterisks.`,
+    `- Fest info: Instagram is ${f.instagramHandle}. Schedule: ${(f.schedule || []).join('; ')}.`,
+    `ACTION RULES (ALWAYS trigger the right UI action when the visitor implies it):`,
+    `- Visitor wants to play a game / says "I wanna play" / "let's play" / "rock paper scissors" -> set "game": "rps", "emotion": "surprised".`,
+    `- Visitor asks for a quiz or trivia -> set "game": "trivia", "emotion": "happy".`,
+    `- Visitor wants a reaction/speed test -> set "game": "reaction", "emotion": "surprised".`,
+    `- Visitor wants to spin a wheel / dare -> set "game": "wheel", "emotion": "happy".`,
+    `- Visitor wants a selfie / photo / picture -> set "overlay": "photo", "emotion": "love".`,
+    `- Visitor asks for Instagram / QR / social media / follow -> set "overlay": "qr", "emotion": "love".`,
+    `- Visitor asks for schedule / timings / events -> set "overlay": "schedule", "emotion": "happy".`,
+    `- Visitor shares their name, college, department, Instagram, or anything about themselves -> greet them by name and fill "visitor".`,
+    `- Otherwise set "game": "none", "overlay": "none", "visitor": null.`,
+    `OUTPUT: Valid JSON ONLY with keys: "reply" (string), "emotion" (${EMOTIONS.join('|')}), "gesture" (${GESTURES.join('|')}), "overlay" (${OVERLAYS.join('|')}), "game" (${GAMES.join('|')}), "visitor" (null or {"name":"","college":"","instagram":"","notes":""}).`
   ].join('\n');
 }
 
@@ -180,6 +191,7 @@ export function parseGeminiResponse(rawText) {
         emotion: EMOTIONS.includes(parsed.emotion) ? parsed.emotion : 'happy',
         gesture: GESTURES.includes(parsed.gesture) ? parsed.gesture : 'none',
         overlay: OVERLAYS.includes(parsed.overlay) ? parsed.overlay : 'none',
+        game: GAMES.includes(parsed.game) ? parsed.game : 'none',
         ...(visitor ? { visitor } : {})
       };
     }
@@ -190,7 +202,8 @@ export function parseGeminiResponse(rawText) {
     reply: cleaned.replace(/[*_`#]/g, '').slice(0, 320),
     emotion: 'happy',
     gesture: 'none',
-    overlay: 'none'
+    overlay: 'none',
+    game: 'none'
   };
 }
 

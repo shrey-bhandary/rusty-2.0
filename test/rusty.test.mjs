@@ -22,8 +22,8 @@ test('Rusty 2.0 extended commands validate properly and reject malformed inputs'
 test('Gemini prompt builder and JSON response parser handle fenced JSON and plain text safely', () => {
   const prompt = buildGeminiSystemPrompt({ instagramHandle: '@xenith.test' });
   assert.match(prompt, /@xenith\.test/);
-  const parsed = parseGeminiResponse('```json\n{"reply":"Hey Xenith!","emotion":"love","gesture":"wave","overlay":"qr"}\n```');
-  assert.deepEqual(parsed, { reply: 'Hey Xenith!', emotion: 'love', gesture: 'wave', overlay: 'qr' });
+  const parsed = parseGeminiResponse('```json\n{"reply":"Hey Xenith!","emotion":"love","gesture":"wave","overlay":"qr","game":"rps"}\n```');
+  assert.deepEqual(parsed, { reply: 'Hey Xenith!', emotion: 'love', gesture: 'wave', overlay: 'qr', game: 'rps' });
   const fallback = parseGeminiResponse('Plain friendly reply!');
   assert.equal(fallback.reply, 'Plain friendly reply!');
   assert.equal(fallback.emotion, 'happy');
