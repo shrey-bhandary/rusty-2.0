@@ -990,8 +990,183 @@ function setSplitMode(on) {
   $('#faceStage').classList.toggle('hidden', !on);
 }
 
+let selfieStream = null;
+let selfieTimer = null;
+
+function stopSelfieCamera() {
+  clearInterval(selfieTimer);
+  selfieTimer = null;
+  if (selfieStream) {
+    try { selfieStream.getTracks().forEach(t => t.stop()); } catch {}
+    selfieStream = null;
+  }
+}
+
+function drawRustyBadgeOnCanvas(ctx, w, h, fest) {
+  const pad = Math.round(w * 0.025);
+  const barH = Math.round(h * 0.16);
+  const barY = h - barH;
+
+  // Clean photo frame border
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = Math.max(4, Math.round(w * 0.006));
+  ctx.strokeRect(pad / 2, pad / 2, w - pad, h - pad);
+
+  // Bottom monochrome stamp bar
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.84)';
+  ctx.fillRect(0, barY, w, barH);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, barY, w, 2);
+
+  // Cute small Rusty 2.0 robot head icon on bottom-left
+  const rSize = Math.round(barH * 0.68);
+  const rx = pad * 1.4;
+  const ry = barY + Math.round((barH - rSize) / 2) + 4;
+  // Antenna
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = Math.max(2, Math.round(rSize * 0.055));
+  ctx.beginPath();
+  ctx.moveTo(rx + rSize / 2, ry);
+  ctx.lineTo(rx + rSize / 2, ry - rSize * 0.16);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(rx + rSize / 2, ry - rSize * 0.2, Math.max(3, rSize * 0.065), 0, Math.PI * 2);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  // Rounded robot head
+  const rad = Math.round(rSize * 0.22);
+  ctx.fillStyle = '#000000';
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = Math.max(2.5, Math.round(rSize * 0.06));
+  ctx.beginPath();
+  ctx.roundRect(rx, ry, rSize, rSize * 0.82, rad);
+  ctx.fill();
+  ctx.stroke();
+  // Happy arc eyes
+  ctx.lineCap = 'round';
+  ctx.lineWidth = Math.max(2.5, Math.round(rSize * 0.065));
+  ctx.beginPath();
+  ctx.arc(rx + rSize * 0.33, ry + rSize * 0.38, rSize * 0.1, Math.PI * 1.15, Math.PI * 1.85);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(rx + rSize * 0.67, ry + rSize * 0.38, rSize * 0.1, Math.PI * 1.15, Math.PI * 1.85);
+  ctx.stroke();
+  // Happy smile
+  ctx.beginPath();
+  ctx.arc(rx + rSize * 0.5, ry + rSize * 0.52, rSize * 0.14, 0.15 * Math.PI, 0.85 * Math.PI);
+  ctx.stroke();
+
+  // Text: RUSTY 2.0 + Xenith Instagram handle
+  const tx = rx + rSize + Math.round(pad * 0.9);
+  ctx.fillStyle = '#ffffff';
+  ctx.textBaseline = 'middle';
+  ctx.font = `700 ${Math.round(barH * 0.26)}px -apple-system, Helvetica, Arial, sans-serif`;
+  ctx.fillText(`RUSTY 2.0  ·  ${fest.festName.toUpperCase()}`, tx, barY + barH * 0.36);
+  ctx.fillStyle = '#d4d4d4';
+  ctx.font = `600 ${Math.round(barH * 0.22)}px ui-monospace, Menlo, monospace`;
+  ctx.fillText(`IG: ${fest.instagramHandle}   |   ${fest.collegeName}`, tx, barY + barH * 0.68);
+}
+
+async function startSelfieBooth(fest) {
+  stopSelfieCamera();
+  setSplitMode(true);
+  setEmotion('love');
+  $('#faceStage').innerHTML = `
+    <div class="stage-head">
+      <span class="eyebrow">RUSTY SELFIE BOOTH · ${esc(fest.instagramHandle)}</span>
+      <button class="small-btn" id="closeStage">Close</button>
+    </div>
+    <div id="selfieWrap" style="position:relative;border-radius:8px;overflow:hidden;background:#000;border:1px solid #333">
+      <video id="selfieVideo" autoplay playsinline muted style="width:100%;max-height:36dvh;object-fit:cover;transform:scaleX(-1);display:block"></video>
+      <img id="selfiePreview" hidden style="width:100%;max-height:36dvh;object-fit:contain;display:block;background:#000" alt="Rusty selfie">
+      <div id="selfieCounter" style="position:absolute;inset:0;display:grid;place-items:center;font-size:4.5rem;font-weight:800;color:#fff;text-shadow:0 2px 18px #000;pointer-events:none"></div>
+    </div>
+    <div class="button-row" id="selfieActions" style="margin-top:10px">
+      <button class="primary" id="selfieSnapBtn" style="flex:1">Take Selfie (3-2-1)</button>
+      <a id="selfieDownload" class="small-btn primary" hidden download="rusty-xenith-selfie.png" style="flex:1;display:grid;place-items:center;text-decoration:none;min-height:42px;border-radius:6px">Save Photo</a>
+      <button id="selfieRetakeBtn" hidden style="flex:1">Retake</button>
+    </div>
+    <p class="help" id="selfieStatus" style="margin-top:6px"></p>`;
+  $('#closeStage').onclick = () => renderOverlay('none');
+
+  const video = $('#selfieVideo');
+  const preview = $('#selfiePreview');
+  const counter = $('#selfieCounter');
+  const dlLink = $('#selfieDownload');
+  const snapBtn = $('#selfieSnapBtn');
+  const retakeBtn = $('#selfieRetakeBtn');
+
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera unavailable in this browser.');
+    selfieStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false
+    });
+    video.srcObject = selfieStream;
+    await video.play();
+  } catch (err) {
+    $('#selfieStatus').textContent = err?.message || 'Allow camera permission to take selfies.';
+    return;
+  }
+
+  const runCountdown = () => {
+    clearInterval(selfieTimer);
+    preview.hidden = true;
+    video.hidden = false;
+    dlLink.hidden = true;
+    retakeBtn.hidden = true;
+    snapBtn.disabled = true;
+    let count = 3;
+    counter.textContent = String(count);
+    speakText('Selfie time! Three, two, one, cheese!', { emotion: 'love' });
+    selfieTimer = setInterval(() => {
+      count--;
+      if (count > 0) {
+        counter.textContent = String(count);
+      } else {
+        clearInterval(selfieTimer);
+        selfieTimer = null;
+        counter.textContent = '';
+        const flash = document.createElement('div');
+        flash.className = 'photo-flash';
+        document.body.appendChild(flash);
+        setTimeout(() => flash.remove(), 500);
+
+        const vw = video.videoWidth || 960;
+        const vh = video.videoHeight || 540;
+        const canvas = document.createElement('canvas');
+        canvas.width = vw;
+        canvas.height = vh;
+        const ctx = canvas.getContext('2d');
+        ctx.save();
+        ctx.translate(vw, 0);
+        ctx.scale(-1, 1);
+        ctx.drawImage(video, 0, 0, vw, vh);
+        ctx.restore();
+        drawRustyBadgeOnCanvas(ctx, vw, vh, fest);
+
+        const dataUrl = canvas.toDataURL('image/png');
+        preview.src = dataUrl;
+        preview.hidden = false;
+        video.hidden = true;
+        dlLink.href = dataUrl;
+        dlLink.hidden = false;
+        retakeBtn.hidden = false;
+        snapBtn.hidden = true;
+        snapBtn.disabled = false;
+        $('#selfieStatus').textContent = `Captured with Rusty 2.0 & ${fest.instagramHandle}! Tap Save Photo.`;
+      }
+    }, 950);
+  };
+
+  snapBtn.onclick = runCountdown;
+  retakeBtn.onclick = () => { snapBtn.hidden = false; runCountdown(); };
+  runCountdown();
+}
+
 function renderOverlay(overlay) {
   if (controller || !OVERLAYS.includes(overlay)) return;
+  stopSelfieCamera();
   state.overlay = overlay;
   if (overlay !== 'none') state.activeGame = 'none';
   $('#photoFrame').classList.add('hidden');
@@ -1012,7 +1187,7 @@ function renderOverlay(overlay) {
     $('#faceStage').innerHTML = `
       <div class="stage-head">
         <span class="eyebrow">FOLLOW XENITH FEST</span>
-        <button class="small-btn" id="closeStage">Close ✕</button>
+        <button class="small-btn" id="closeStage">Close</button>
       </div>
       <div class="qr-card">
         <div class="qr-box"><img src="${esc(qrSrc)}" alt="Instagram QR code for ${esc(fest.instagramHandle)}"></div>
@@ -1028,34 +1203,14 @@ function renderOverlay(overlay) {
     $('#faceStage').innerHTML = `
       <div class="stage-head">
         <span class="eyebrow">${esc(fest.festName)} SCHEDULE</span>
-        <button class="small-btn" id="closeStage">Close ✕</button>
+        <button class="small-btn" id="closeStage">Close</button>
       </div>
       <div style="display:grid;gap:8px">
         ${fest.schedule.map(item => `<div class="visitor-row" style="margin:0"><span>${esc(item)}</span></div>`).join('')}
       </div>`;
     $('#closeStage').onclick = () => renderOverlay('none');
   } else if (overlay === 'photo') {
-    setSplitMode(false);
-    setEmotion('love');
-    $('#photoHandle').textContent = fest.instagramHandle;
-    $('#photoFrame').classList.remove('hidden');
-    let count = 3;
-    $('#photoCount').textContent = String(count);
-    speakText('Selfie time! Three, two, one, cheese!', { emotion: 'love' });
-    const timer = setInterval(() => {
-      count--;
-      if (count > 0) {
-        $('#photoCount').textContent = String(count);
-      } else {
-        clearInterval(timer);
-        $('#photoCount').textContent = '📸';
-        const flash = document.createElement('div');
-        flash.className = 'photo-flash';
-        document.body.appendChild(flash);
-        setTimeout(() => flash.remove(), 600);
-        setTimeout(() => { if (state.overlay === 'photo') renderOverlay('none'); }, 3500);
-      }
-    }, 950);
+    startSelfieBooth(fest);
   }
   publish();
 }
@@ -1118,20 +1273,28 @@ function openGame(game) {
     };
     renderQ();
   } else if (game === 'rps') {
-    let wins = 0, losses = 0;
+    let wins = 0, losses = 0, draws = 0;
     const renderRps = (last = null) => {
+      const headline = last
+        ? `YOU: ${last.userChoice.toUpperCase()}  vs  RUSTY: ${last.botChoice.toUpperCase()}  —  ${last.outcome === 'win' ? 'YOU WIN' : last.outcome === 'lose' ? 'RUSTY WINS' : 'DRAW'}`
+        : 'ROCK · PAPER · SCISSORS — PICK YOUR MOVE';
       $('#faceStage').innerHTML = `${nav}
-        <div class="wheel-result">${last ? `You: ${last.userLabel} vs Rusty: ${last.botLabel} — ${last.outcome.toUpperCase()}!` : 'Pick Rock, Paper, or Scissors!'} (Score: ${wins}–${losses})</div>
+        <div class="wheel-result">
+          <div>${esc(headline)}</div>
+          <div class="help" style="margin-top:4px">YOU ${wins}  ·  RUSTY ${losses}  ·  DRAW ${draws}</div>
+        </div>
         <div class="stage-grid">
-          <button class="big-choice" data-rps="rock">🪨 Rock</button>
-          <button class="big-choice" data-rps="paper">📄 Paper</button>
-          <button class="big-choice" data-rps="scissors">✂️ Scissors</button>
+          <button class="big-choice" data-rps="rock">ROCK</button>
+          <button class="big-choice" data-rps="paper">PAPER</button>
+          <button class="big-choice" data-rps="scissors">SCISSORS</button>
         </div>`;
       bindNav();
       document.querySelectorAll('[data-rps]').forEach(btn => {
         btn.onclick = () => {
           const res = playRps(btn.dataset.rps);
-          if (res.outcome === 'win') wins++; else if (res.outcome === 'lose') losses++;
+          if (res.outcome === 'win') wins++;
+          else if (res.outcome === 'lose') losses++;
+          else draws++;
           speakText(res.speech, { emotion: res.emotion });
           renderRps(res);
         };

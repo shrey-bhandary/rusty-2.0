@@ -93,18 +93,27 @@ export function pickSystemVoice(preferredName = '') {
 
 let activeAudio = null;
 let activeUtterance = null;
-let speakDelayTimer = null;
 let activeFetchAbort = null;
 let playSeq = 0;
+let nativeTtsBound = false;
+let nativeTtsHandlers = { onStart: () => {}, onEnd: () => {} };
+
+function getNativeTts() {
+  return typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.()
+    ? window.Capacitor?.Plugins?.NativeTts || null
+    : null;
+}
 
 export function stopActiveAudio() {
   playSeq++;
-  clearTimeout(speakDelayTimer);
-  speakDelayTimer = null;
   activeUtterance = null;
   if (activeFetchAbort) {
     try { activeFetchAbort.abort(); } catch {}
     activeFetchAbort = null;
+  }
+  const nativeTts = getNativeTts();
+  if (nativeTts) {
+    try { nativeTts.stop(); } catch {}
   }
   if (activeAudio) {
     try {
@@ -119,7 +128,9 @@ export function stopActiveAudio() {
   }
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
-      window.speechSynthesis.cancel();
+      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+        window.speechSynthesis.cancel();
+      }
     } catch {}
   }
 }
@@ -218,30 +229,49 @@ export async function speakWithEngine({
 }
 
 function speakSystem({ text, volume, pitch, rate, voiceName, mySeq, onStart, onEnd, onError }) {
+  // 1. Native Android TextToSpeech (100% offline & works reliably inside Android WebView!)
+  const nativeTts = getNativeTts();
+  if (nativeTts) {
+    if (!nativeTtsBound && nativeTts.addListener) {
+      nativeTtsBound = true;
+      nativeTts.addListener('ttsStart', () => nativeTtsHandlers.onStart());
+      nativeTts.addListener('ttsDone', () => nativeTtsHandlers.onEnd());
+    }
+    nativeTtsHandlers = {
+      onStart: () => { if (mySeq === playSeq) onStart(); },
+      onEnd: () => { if (mySeq === playSeq) onEnd(); }
+    };
+    nativeTts.speak({ text, volume, pitch, rate }).then(() => {
+      if (mySeq === playSeq) onStart();
+    }).catch(() => {
+      if (mySeq === playSeq) onError();
+    });
+    return;
+  }
+
+  // 2. Browser / iPad Safari Web Speech API (synchronous inside user gesture — never wrapped in setTimeout!)
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
     onError();
     return;
   }
-  // 60ms delay after cancel() prevents Chrome/Safari from silently dropping the new utterance!
-  speakDelayTimer = setTimeout(() => {
-    if (mySeq !== playSeq) return;
-    const utterance = new SpeechSynthesisUtterance(text);
-    activeUtterance = utterance;
-    utterance.lang = 'en-US';
-    utterance.volume = Math.max(0, Math.min(1, volume));
-    utterance.pitch = Math.max(0.5, Math.min(2, pitch));
-    utterance.rate = Math.max(0.5, Math.min(2, rate));
+  const utterance = new SpeechSynthesisUtterance(text);
+  activeUtterance = utterance;
+  utterance.lang = 'en-US';
+  utterance.volume = Math.max(0, Math.min(1, volume));
+  utterance.pitch = Math.max(0.5, Math.min(2, pitch));
+  utterance.rate = Math.max(0.5, Math.min(2, rate));
+  // Only set an explicit voice if user selected one; otherwise let OS default voice play reliably!
+  if (voiceName) {
     const voice = pickSystemVoice(voiceName);
     if (voice) utterance.voice = voice;
-    let startedOnce = false;
-    utterance.onstart = () => { if (!startedOnce) { startedOnce = true; onStart(); } };
-    utterance.onend = () => { activeUtterance = null; onEnd(); };
-    utterance.onerror = () => { activeUtterance = null; onError(); };
-    try { window.speechSynthesis.resume(); } catch {}
-    window.speechSynthesis.speak(utterance);
-    // Fallback onStart in case a browser doesn't fire utterance.onstart
-    setTimeout(() => { if (mySeq === playSeq && !startedOnce) { startedOnce = true; onStart(); } }, 180);
-  }, 60);
+  }
+  let startedOnce = false;
+  utterance.onstart = () => { if (!startedOnce && mySeq === playSeq) { startedOnce = true; onStart(); } };
+  utterance.onend = () => { if (activeUtterance === utterance) activeUtterance = null; if (mySeq === playSeq) onEnd(); };
+  utterance.onerror = () => { if (activeUtterance === utterance) activeUtterance = null; if (mySeq === playSeq) onError(); };
+  try { window.speechSynthesis.resume(); } catch {}
+  window.speechSynthesis.speak(utterance);
+  setTimeout(() => { if (mySeq === playSeq && !startedOnce) { startedOnce = true; onStart(); } }, 200);
 }
 
 // Simple browser microphone clip recorder for recording your own voice lines!

@@ -9,6 +9,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(ClassicBluetoothPlugin.class);
+        registerPlugin(NativeTtsPlugin.class);
         super.onCreate(savedInstanceState);
         // Prevent WebView from drawing underneath Android status bar & bottom navigation bar
         WindowCompat.setDecorFitsSystemWindows(getWindow(), true);

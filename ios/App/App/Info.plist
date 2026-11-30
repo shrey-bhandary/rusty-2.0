@@ -70,6 +70,8 @@
 	<string>Rusty 2.0 uses Bluetooth to connect directly to your ESP32 robot offline.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Rusty 2.0 uses the microphone to listen to visitors and record custom voice clips.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Rusty 2.0 uses the front camera to take branded Xenith Fest selfies with visitors.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Rusty 2.0 uses speech recognition to understand visitor conversations.</string>
 </dict>

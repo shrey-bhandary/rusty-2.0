@@ -74,7 +74,8 @@ export const PHRASES = Object.freeze([
   { id: 'instagram', text: 'Scan the QR code on my face to follow Xenith on Instagram, and show my human friend for a shoutout!', emotion: 'love', overlay: 'qr', triggers: ['instagram', 'insta', 'follow', 'social media', 'qr code'] },
   { id: 'photo', text: 'Selfie time! Strike a pose in three, two, one, cheese!', emotion: 'love', overlay: 'photo', triggers: ['take a photo', 'selfie', 'picture', 'photo'] },
   { id: 'roast', text: 'My obstacle sensor says you have way too much main character energy today!', emotion: 'smirk', triggers: ['roast me', 'compliment me', 'roast'] },
-  { id: 'play', text: 'Game on! Pick Trivia, Rock Paper Scissors, Reaction Tap, or Spin the Wheel on my screen!', emotion: 'surprised', game: 'trivia', triggers: ['play a game', 'lets play', 'let us play', 'trivia', 'rock paper scissors'] }
+  { id: 'play', text: 'Game on! Let us play Rock Paper Scissors! Pick your move on my screen!', emotion: 'surprised', game: 'rps', triggers: ['play a game', 'lets play', 'let us play', 'rock paper scissors', 'play'] },
+  { id: 'trivia', text: 'Trivia time! Let us test your Xenith brain!', emotion: 'happy', game: 'trivia', triggers: ['trivia', 'quiz'] }
 ].map(p => Object.freeze({ ...p, triggers: Object.freeze(p.triggers) })));
 
 const normalize = text => text.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
