@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { validateCommand, parseGeminiResponse, buildGeminiSystemPrompt } from '../public/brain.mjs';
+import { validateCommand, parseGeminiResponse, buildGeminiSystemPrompt, extractVisitorFromSpeech } from '../public/brain.mjs';
 import { pickTriviaRound, playRps } from '../public/games.mjs';
 import { createRelayServer } from '../relay.mjs';
 
@@ -27,6 +27,18 @@ test('Gemini prompt builder and JSON response parser handle fenced JSON and plai
   const fallback = parseGeminiResponse('Plain friendly reply!');
   assert.equal(fallback.reply, 'Plain friendly reply!');
   assert.equal(fallback.emotion, 'happy');
+
+  const withVisitor = parseGeminiResponse('{"reply":"Hey Riya!","emotion":"happy","gesture":"wave","overlay":"none","visitor":{"name":"Riya","college":"BSc IT","instagram":"@riya.dev","notes":"Likes robotics"}}');
+  assert.equal(withVisitor.visitor?.name, 'Riya');
+  assert.equal(withVisitor.visitor?.college, 'BSc IT');
+});
+
+test('Offline speech visitor extractor captures name, college, and Instagram while ignoring emotions', () => {
+  const v = extractVisitorFromSpeech('Hi my name is Aarav from BSc IT and my insta is @aarav99');
+  assert.equal(v?.name, 'Aarav');
+  assert.equal(v?.college, 'BSc IT');
+  assert.equal(v?.instagram, '@aarav99');
+  assert.equal(extractVisitorFromSpeech('I am happy today'), null);
 });
 
 test('Offline mini-games return valid rounds and outcomes', () => {

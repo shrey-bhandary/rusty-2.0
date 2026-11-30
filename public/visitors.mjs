@@ -45,6 +45,30 @@ export function addVisitor({ name, college = '', instagram = '', followed = fals
   return entry;
 }
 
+export function upsertVisitor({ name, college = '', instagram = '', followed = false, gameScore = null, notes = '' }) {
+  const cleanName = String(name || '').trim();
+  if (!cleanName) return null;
+  const list = loadVisitors();
+  const existingIdx = list.findIndex(v => v.name.toLowerCase() === cleanName.toLowerCase());
+  if (existingIdx >= 0 && cleanName.toLowerCase() !== 'visitor') {
+    const prev = list[existingIdx];
+    const cleanHandle = String(instagram || '').trim().replace(/^@*/, '');
+    const mergedNotes = [prev.notes, String(notes || '').trim()].filter(Boolean)
+      .filter((v, i, arr) => arr.indexOf(v) === i).join(' | ').slice(0, 240);
+    const updated = {
+      ...prev,
+      college: String(college || '').trim().slice(0, 100) || prev.college,
+      instagram: cleanHandle ? `@${cleanHandle.slice(0, 58)}` : prev.instagram,
+      followed: Boolean(followed || prev.followed),
+      notes: mergedNotes
+    };
+    list[existingIdx] = updated;
+    persist(list);
+    return updated;
+  }
+  return addVisitor({ name: cleanName, college, instagram, followed, gameScore, notes });
+}
+
 export function toggleFollowed(id) {
   const list = loadVisitors().map(v => v.id === id ? { ...v, followed: !v.followed } : v);
   persist(list);

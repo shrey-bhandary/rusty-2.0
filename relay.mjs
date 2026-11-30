@@ -58,6 +58,14 @@ function cleanState(state) {
     else if (key === 'lastPhrase' && typeof value === 'string') result[key] = value.slice(0, 200);
     else if (key === 'lastUserText' && typeof value === 'string') result[key] = value.slice(0, 300);
     else if (key === 'lastReplyText' && typeof value === 'string') result[key] = value.slice(0, 400);
+    else if (key === 'detectedVisitor' && object(value) && typeof value.name === 'string') {
+      result[key] = {
+        name: value.name.slice(0, 80),
+        college: String(value.college || '').slice(0, 100),
+        instagram: String(value.instagram || '').slice(0, 60),
+        notes: String(value.notes || '').slice(0, 240)
+      };
+    }
   }
   return result;
 }

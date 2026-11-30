@@ -1,7 +1,7 @@
 import {
   PHRASES, EMOTIONS, OVERLAYS, GAMES, VOICE_ENGINES, GEMINI_VOICES,
   DEFAULT_FEST, JOKES, ROASTS, matchPhrase, randomItem, validateCommand,
-  buildGeminiSystemPrompt, parseGeminiResponse
+  buildGeminiSystemPrompt, parseGeminiResponse, extractVisitorFromSpeech
 } from './brain.mjs';
 import {
   listSystemVoices, speakWithEngine, stopActiveAudio,
@@ -9,7 +9,7 @@ import {
 } from './voice.mjs';
 import { createBleController } from './ble.mjs';
 import {
-  loadVisitors, addVisitor, toggleFollowed, deleteVisitor, getVisitorStats, exportVisitorsCSV
+  loadVisitors, addVisitor, upsertVisitor, toggleFollowed, deleteVisitor, getVisitorStats, exportVisitorsCSV
 } from './visitors.mjs';
 import { pickTriviaRound, playRps, WHEEL_SLICES } from './games.mjs';
 
@@ -668,6 +668,7 @@ if (controller) {
   });
   $('#visitorSearch').oninput = renderVisitors;
   $('#exportCsvBtn').onclick = () => exportVisitorsCSV();
+  window._refreshVisitors = renderVisitors;
   renderVisitors();
 }
 
@@ -1261,6 +1262,13 @@ async function handleUserTranscript(transcript) {
   const clean = transcript.trim();
   if (!clean) return;
   state.lastUserText = clean;
+
+  // Offline auto-capture if visitor mentions their name/college/insta
+  const offlineVisitor = extractVisitorFromSpeech(clean);
+  if (offlineVisitor) {
+    upsertVisitor(offlineVisitor);
+    state.detectedVisitor = offlineVisitor;
+  }
   publish();
 
   // Fast offline intent match first for instant triggers (PR, games, jokes, greetings)
@@ -1273,9 +1281,13 @@ async function handleUserTranscript(transcript) {
     return;
   }
 
-  // Try Gemini 2.5 Flash for natural GPT-like conversation
+  // Try Gemini for natural GPT-like conversation + smart visitor extraction
   const ai = await askGemini(clean);
   if (ai?.reply) {
+    if (ai.visitor) {
+      upsertVisitor(ai.visitor);
+      state.detectedVisitor = ai.visitor;
+    }
     chatHistory.push({ role: 'user', text: clean }, { role: 'model', text: ai.reply });
     if (chatHistory.length > 10) chatHistory = chatHistory.slice(-10);
     speakText(ai.reply, {
@@ -1286,7 +1298,9 @@ async function handleUserTranscript(transcript) {
   }
 
   // Offline smart fallback
-  if (phrase) {
+  if (offlineVisitor && offlineVisitor.name !== 'Visitor') {
+    speakText(`Nice to meet you, ${offlineVisitor.name}! Welcome to Xenith Fest!`, { emotion: 'happy' });
+  } else if (phrase) {
     speakText(phrase.text, { emotion: phrase.emotion, phraseId: phrase.id, overlay: phrase.overlay, game: phrase.game });
   } else {
     speakText('I am in offline fest mode right now! Ask me for a joke, a selfie, or tap Play on my screen!', { emotion: 'smirk' });
@@ -1367,6 +1381,10 @@ function connect() {
       $('#connection').innerHTML = '<i class="dot"></i>Paired';
     }
     if (message.type === 'state' && controller && message.state) {
+      if (message.state.detectedVisitor?.name) {
+        upsertVisitor(message.state.detectedVisitor);
+        if (typeof window._refreshVisitors === 'function') window._refreshVisitors();
+      }
       Object.assign(state, message.state);
       remoteReady = !/tap start|not started/i.test(state.status || '');
       renderRemote();

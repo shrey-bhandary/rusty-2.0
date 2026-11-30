@@ -110,8 +110,52 @@ export function buildGeminiSystemPrompt(fest = DEFAULT_FEST) {
     `Speak like a friendly, playful college fest companion in 1 to 2 short, punchy sentences (under 35 words). Never use markdown, emojis, or asterisks because your reply is spoken aloud.`,
     `Fest details: Instagram is ${f.instagramHandle}. Schedule: ${(f.schedule || []).join('; ')}.`,
     `Encourage visitors naturally to follow ${f.instagramHandle}, take a selfie with you, or play a quick game on your screen when it fits.`,
-    `Always respond with valid JSON only, with keys: "reply" (string), "emotion" (one of: ${EMOTIONS.join(', ')}), "gesture" (one of: ${GESTURES.join(', ')}), "overlay" (one of: ${OVERLAYS.join(', ')}).`
+    `Always respond with valid JSON only, with keys: "reply" (string), "emotion" (one of: ${EMOTIONS.join(', ')}), "gesture" (one of: ${GESTURES.join(', ')}), "overlay" (one of: ${OVERLAYS.join(', ')}), and optional "visitor" (null or {"name": string, "college": string, "instagram": string, "notes": string} ONLY if the user shared their name or something about themselves).`
   ].join('\n');
+}
+
+const NON_NAMES = new Set([
+  'happy','sad','angry','bored','lonely','tired','fine','good','great','okay','ok','ready','here',
+  'sorry','hungry','thirsty','excited','nervous','curious','confused','awesome','cool','back',
+  'from','studying','a','an','the','not','very','so','just','really','doing','going','looking',
+  'playing','visiting','student','human','robot','rusty','miso','xenith'
+]);
+
+export function extractVisitorFromSpeech(text) {
+  if (typeof text !== 'string' || !text.trim()) return null;
+  const clean = text.trim();
+  let name = '';
+  let college = '';
+  let instagram = '';
+
+  const nameMatch = clean.match(/\b(?:my name is|name'?s|call me|i am|i'?m|this is)\s+([A-Z]?[a-z]{2,20})(?:\s+([A-Z][a-z]{1,20}))?/i);
+  if (nameMatch) {
+    const first = nameMatch[1].trim();
+    if (!NON_NAMES.has(first.toLowerCase())) {
+      const second = nameMatch[2] && !NON_NAMES.has(nameMatch[2].toLowerCase()) ? ` ${nameMatch[2].trim()}` : '';
+      name = (first[0].toUpperCase() + first.slice(1).toLowerCase()) + second;
+    }
+  }
+
+  const collegeMatch = clean.match(/\b(?:from|at|studying|in)\s+([A-Za-z0-9 .&'-]{2,45}?)(?:\s*(?:,|and\b|my\b|i\b|\.|!|\?|$))/i);
+  if (collegeMatch) {
+    const candidate = collegeMatch[1].trim();
+    if (candidate.length >= 2 && !/^(here|there|mumbai|the fest|xenith)$/i.test(candidate)) {
+      college = candidate;
+    }
+  }
+
+  const instaMatch = clean.match(/@([a-z0-9._]{2,30})/i) ||
+    clean.match(/\b(?:instagram|insta)\s+(?:handle\s+|id\s+)?(?:is\s+)?([a-z0-9._]{2,30})/i);
+  if (instaMatch) instagram = `@${instaMatch[1].replace(/^@+/, '')}`;
+
+  if (!name && !college && !instagram) return null;
+  return {
+    name: name || 'Visitor',
+    college,
+    instagram,
+    notes: clean.slice(0, 180)
+  };
 }
 
 export function parseGeminiResponse(rawText) {
@@ -120,11 +164,22 @@ export function parseGeminiResponse(rawText) {
   try {
     const parsed = JSON.parse(cleaned);
     if (parsed && typeof parsed.reply === 'string' && parsed.reply.trim()) {
+      let visitor = null;
+      if (parsed.visitor && typeof parsed.visitor === 'object') {
+        const vName = String(parsed.visitor.name || '').trim().slice(0, 80);
+        const vCollege = String(parsed.visitor.college || '').trim().slice(0, 100);
+        const vInsta = String(parsed.visitor.instagram || '').trim().slice(0, 60);
+        const vNotes = String(parsed.visitor.notes || '').trim().slice(0, 240);
+        if (vName || vCollege || vInsta || vNotes) {
+          visitor = { name: vName || 'Visitor', college: vCollege, instagram: vInsta, notes: vNotes };
+        }
+      }
       return {
         reply: parsed.reply.trim().slice(0, 320),
         emotion: EMOTIONS.includes(parsed.emotion) ? parsed.emotion : 'happy',
         gesture: GESTURES.includes(parsed.gesture) ? parsed.gesture : 'none',
-        overlay: OVERLAYS.includes(parsed.overlay) ? parsed.overlay : 'none'
+        overlay: OVERLAYS.includes(parsed.overlay) ? parsed.overlay : 'none',
+        ...(visitor ? { visitor } : {})
       };
     }
   } catch {
