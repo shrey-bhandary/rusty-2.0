@@ -131,20 +131,29 @@ if (controller) {
         </div>
       </header>
 
-      <!-- TAB 1: DRIVE (OFFLINE BLE) -->
+      <!-- TAB 1: DRIVE (OFFLINE BLUETOOTH SERIAL / BLE) -->
       <div id="tab-drive" class="tab-panel" hidden>
         <section class="card">
-          <div class="section-title"><h2>Bluetooth Drive</h2><span class="eyebrow">OFFLINE BLE</span></div>
+          <div class="section-title"><h2>Bluetooth Drive</h2><span class="eyebrow">OFFLINE SERIAL / BLE</span></div>
           <div class="button-row" style="margin-bottom:10px">
-            <button id="bleConnectBtn" class="primary" style="flex:1">Connect ESP32</button>
+            <button id="bleConnectBtn" class="primary" style="flex:1">Auto-Connect ESP32</button>
+            <button id="bleRefreshBtn">Paired List</button>
             <button id="bleDisconnectBtn" hidden>Disconnect</button>
           </div>
-          <p class="help" id="bleStatusText">Direct Bluetooth link to ESP32. Works offline.</p>
+          <p class="help" id="bleStatusText">Direct offline Bluetooth link to ESP32 (Classic Serial SPP & BLE).</p>
+          <div id="pairedDevicesList" style="margin-top:8px"></div>
           <div class="joystick-wrap">
             <div class="joystick-pad" id="joystickPad" aria-label="Robot drive joystick">
               <div class="joystick-knob" id="joystickKnob"></div>
             </div>
             <div class="help" id="driveReadout">L: 0 · R: 0 (Drag or WASD / Arrows)</div>
+          </div>
+          <div class="field">
+            <label for="btProtocol">ESP32 Command Format</label>
+            <select id="btProtocol">
+              <option value="fblrs">Single Letter (F / B / L / R / S — Serial BT default)</option>
+              <option value="diff">Differential PWM (D:left,right / STOP)</option>
+            </select>
           </div>
           <div class="field">
             <label class="volume-label" for="speedCap">Speed limit <output id="speedCapVal">70%</output></label>
@@ -163,11 +172,19 @@ if (controller) {
           <button id="estopBtn" class="estop-btn">STOP (SPACE)</button>
         </section>
         <section class="card">
-          <div class="section-title"><h2>BLE UUID Config</h2><span class="eyebrow">ESP32</span></div>
-          <div class="field"><label for="blePrefix">Device Name Prefix</label><input id="blePrefix" type="text" placeholder="Rusty"></div>
-          <div class="field"><label for="bleService">Service UUID</label><input id="bleService" type="text"></div>
-          <div class="field"><label for="bleTx">Write (TX) Characteristic UUID</label><input id="bleTx" type="text"></div>
-          <button id="saveBleCfg" style="width:100%">Save BLE Config</button>
+          <div class="section-title"><h2>Serial Terminal Send</h2><span class="eyebrow">TEST RAW</span></div>
+          <form id="rawSerialForm" class="pair-form">
+            <input id="rawSerialInput" type="text" placeholder="e.g. F, S, W, 1" style="text-transform:none;letter-spacing:0" required>
+            <button class="primary" type="submit">Send</button>
+          </form>
+          <p class="help" id="serialRxLog">Incoming ESP32 serial: none</p>
+        </section>
+        <section class="card">
+          <div class="section-title"><h2>Bluetooth Settings</h2><span class="eyebrow">ESP32</span></div>
+          <div class="field"><label for="blePrefix">Device Name Filter</label><input id="blePrefix" type="text" placeholder="Rusty"></div>
+          <div class="field"><label for="bleService">BLE Service UUID (if using BLE)</label><input id="bleService" type="text"></div>
+          <div class="field"><label for="bleTx">BLE Write (TX) UUID</label><input id="bleTx" type="text"></div>
+          <button id="saveBleCfg" style="width:100%">Save Config</button>
         </section>
       </div>
 
@@ -424,12 +441,29 @@ if (controller) {
     onStatus: s => {
       $('#bleStatusText').textContent = s.message;
       $('#blePill').classList.toggle('online', Boolean(s.connected));
-      $('#blePill').innerHTML = `<i class="dot"></i>${s.connected ? 'BLE ON' : 'BLE OFF'}`;
+      $('#blePill').innerHTML = `<i class="dot"></i>${s.connected ? 'BT ON' : 'BT OFF'}`;
       $('#bleConnectBtn').hidden = Boolean(s.connected);
       $('#bleDisconnectBtn').hidden = !s.connected;
     },
     onTelemetry: t => {
       if (t.battV) $('#bleStatusText').textContent = `ESP32 Connected · Battery ${t.battV}V`;
+      if (t.raw && $('#serialRxLog')) $('#serialRxLog').textContent = `ESP32: ${t.raw}`;
+    },
+    onPairedList: (devices, activeAddr) => {
+      const box = $('#pairedDevicesList');
+      if (!box) return;
+      if (!devices.length) { box.innerHTML = ''; return; }
+      box.innerHTML = devices.map(d => `
+        <div class="visitor-row" style="margin-top:6px">
+          <div>
+            <strong>${esc(d.name)}</strong>
+            <div class="visitor-meta">${esc(d.address)}</div>
+          </div>
+          <button class="small-btn ${d.address === activeAddr ? 'primary' : ''}" data-bt-addr="${esc(d.address)}" data-bt-name="${esc(d.name)}">${d.address === activeAddr ? 'Connected' : 'Connect'}</button>
+        </div>`).join('');
+      box.querySelectorAll('[data-bt-addr]').forEach(btn => {
+        btn.onclick = () => ble.connectClassicAddress(btn.dataset.btAddr, btn.dataset.btName);
+      });
     }
   });
   ble.autoDetect();
@@ -437,6 +471,16 @@ if (controller) {
   $('#blePrefix').value = cfg.devicePrefix;
   $('#bleService').value = cfg.serviceUuid;
   $('#bleTx').value = cfg.txCharUuid;
+  $('#btProtocol').value = cfg.protocol || 'fblrs';
+  $('#btProtocol').onchange = () => ble.saveConfig({ protocol: $('#btProtocol').value });
+  $('#bleRefreshBtn').onclick = () => ble.listPairedDevices();
+  $('#rawSerialForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const txt = $('#rawSerialInput').value;
+    if (!txt) return;
+    ble.writeRaw(`${txt}\n`, true);
+    $('#rawSerialInput').value = '';
+  });
   $('#saveBleCfg').onclick = () => {
     ble.saveConfig({
       devicePrefix: $('#blePrefix').value.trim(),
