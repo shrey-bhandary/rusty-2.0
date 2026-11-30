@@ -110,8 +110,8 @@ export function stopActiveAudio() {
   }
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
-      window.speechSynthesis.pause();
       window.speechSynthesis.cancel();
+      window.speechSynthesis.resume();
     } catch {}
   }
 }
@@ -171,7 +171,7 @@ export async function speakWithEngine({
     try {
       const controller = new AbortController();
       activeFetchAbort = controller;
-      const timeout = setTimeout(() => controller.abort(), 5000);
+      const timeout = setTimeout(() => controller.abort(), 12000);
       const headers = { 'Content-Type': 'application/json' };
       if (geminiApiKey) headers['X-Gemini-Key'] = geminiApiKey;
       const apiBase = window.Capacitor?.isNativePlatform?.() ? 'https://rusty.xenithfest.in' : '';
@@ -222,6 +222,7 @@ function speakSystem({ text, volume, pitch, rate, voiceName, onEnd, onError }) {
   if (voice) utterance.voice = voice;
   utterance.onend = onEnd;
   utterance.onerror = onError;
+  try { window.speechSynthesis.resume(); } catch {}
   window.speechSynthesis.speak(utterance);
 }
 
