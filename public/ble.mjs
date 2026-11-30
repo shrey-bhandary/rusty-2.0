@@ -1,11 +1,14 @@
-// Native (Capacitor BluetoothLe) + Web Bluetooth fallback controller for Rusty 2.0 ESP32
-// In the native iOS/Android app, automatically detects already-connected / bonded ESP32 devices offline!
+// Unified Bluetooth Controller for Rusty 2.0 ESP32:
+// 1. Native Android Classic Bluetooth Serial (SPP / RFCOMM) — same protocol as Serial Bluetooth Terminal!
+// 2. Native Capacitor BLE fallback (for BLE-only ESP32-S3 / iOS)
+// 3. Web Bluetooth fallback (for desktop/browser testing)
 
 export const DEFAULT_BLE_CONFIG = Object.freeze({
-  serviceUuid: '6e400001-b5a3-f393-e0a9-e50e24dcca9e', // Nordic UART Service (standard on ESP32)
-  txCharUuid: '6e400002-b5a3-f393-e0a9-e50e24dcca9e',  // Write to ESP32
-  rxCharUuid: '6e400003-b5a3-f393-e0a9-e50e24dcca9e',  // Notify from ESP32
-  devicePrefix: 'Rusty'
+  serviceUuid: '6e400001-b5a3-f393-e0a9-e50e24dcca9e',
+  txCharUuid: '6e400002-b5a3-f393-e0a9-e50e24dcca9e',
+  rxCharUuid: '6e400003-b5a3-f393-e0a9-e50e24dcca9e',
+  devicePrefix: 'Rusty',
+  protocol: 'fblrs' // 'fblrs' (F/B/L/R/S) or 'diff' (D:L,R)
 });
 
 const encoder = new TextEncoder();
@@ -16,21 +19,30 @@ function textToHex(str) {
   return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 }
 
+function getClassicBt() {
+  return typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.()
+    ? window.Capacitor?.Plugins?.ClassicBluetooth || null
+    : null;
+}
+
 function getNativeBle() {
   return typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.()
     ? window.Capacitor?.Plugins?.BluetoothLe || null
     : null;
 }
 
-export function createBleController({ onStatus = () => {}, onTelemetry = () => {} } = {}) {
+export function createBleController({ onStatus = () => {}, onTelemetry = () => {}, onPairedList = () => {} } = {}) {
   let device = null;
   let nativeDeviceId = null;
   let txChar = null;
   let rxChar = null;
   let connected = false;
+  let transport = 'none'; // 'classic' | 'ble' | 'web' | 'none'
   let lastSendAt = 0;
+  let lastCharCmd = '';
   let writing = false;
   let nativeReady = false;
+  let classicListenersBound = false;
   let config = { ...DEFAULT_BLE_CONFIG };
 
   function loadConfig() {
@@ -47,159 +59,173 @@ export function createBleController({ onStatus = () => {}, onTelemetry = () => {
     return config;
   }
 
-  function isNative() {
-    return Boolean(getNativeBle());
+  function hasClassic() { return Boolean(getClassicBt()); }
+  function isNative() { return hasClassic() || Boolean(getNativeBle()); }
+  function isSupported() { return isNative() || (typeof navigator !== 'undefined' && Boolean(navigator.bluetooth)); }
+
+  function bindClassicListeners(classic) {
+    if (classicListenersBound || !classic.addListener) return;
+    classicListenersBound = true;
+    classic.addListener('serialData', ev => {
+      if (!ev?.data) return;
+      try { onTelemetry(JSON.parse(ev.data)); }
+      catch { onTelemetry({ raw: ev.data }); }
+    });
+    classic.addListener('disconnected', () => {
+      connected = false;
+      transport = 'none';
+      onStatus({ connected: false, message: 'ESP32 Serial Bluetooth disconnected.' });
+    });
   }
 
-  function isSupported() {
-    return isNative() || (typeof navigator !== 'undefined' && Boolean(navigator.bluetooth));
+  async function listPairedDevices() {
+    const classic = getClassicBt();
+    if (!classic) return [];
+    bindClassicListeners(classic);
+    try {
+      const res = await classic.listPaired();
+      const devices = Array.isArray(res?.devices) ? res.devices : [];
+      onPairedList(devices, res?.connectedAddress || '');
+      if (res?.connected) {
+        connected = true;
+        transport = 'classic';
+        onStatus({ connected: true, deviceName: res.connectedName || 'ESP32', message: `Connected to ${res.connectedName || 'ESP32'} (Serial BT)` });
+      }
+      return devices;
+    } catch (err) {
+      onStatus({ connected: false, message: err?.message || 'Could not read paired Bluetooth devices.' });
+      return [];
+    }
   }
 
-  async function initNative(blePlugin) {
+  async function connectClassicAddress(address, label = '') {
+    const classic = getClassicBt();
+    if (!classic) return false;
+    bindClassicListeners(classic);
+    try {
+      onStatus({ connected: false, message: `Connecting to ${label || address}…` });
+      const res = await classic.connect({ address });
+      connected = Boolean(res?.connected);
+      transport = connected ? 'classic' : 'none';
+      if (connected) {
+        try { localStorage.setItem('rusty-last-bt-addr', address); } catch {}
+        onStatus({
+          connected: true,
+          deviceName: res.name || label || 'ESP32',
+          message: `Connected to ${res.name || label || address} (Serial BT Offline)`
+        });
+      }
+      return connected;
+    } catch (err) {
+      connected = false;
+      transport = 'none';
+      onStatus({ connected: false, message: err?.message || 'Failed to open Serial Bluetooth connection.' });
+      return false;
+    }
+  }
+
+  async function initNativeBle(blePlugin) {
     if (nativeReady) return;
     await blePlugin.initialize({ androidNeverForLocation: true });
     nativeReady = true;
   }
 
-  async function attachNativeDevice(blePlugin, dev) {
+  async function attachNativeBleDevice(blePlugin, dev) {
     nativeDeviceId = dev.deviceId;
     await blePlugin.connect({ deviceId: nativeDeviceId });
-    try {
-      await blePlugin.startNotifications({
-        deviceId: nativeDeviceId,
-        service: config.serviceUuid,
-        characteristic: config.rxCharUuid
-      });
-    } catch {
-      // Telemetry notifications optional
-    }
     connected = true;
-    const name = dev.name || 'ESP32';
-    onStatus({ connected: true, deviceName: name, message: `Connected to ${name} (Native Offline BLE)` });
+    transport = 'ble';
+    onStatus({ connected: true, deviceName: dev.name || 'ESP32', message: `Connected to ${dev.name || 'ESP32'} (BLE Offline)` });
     return true;
   }
 
-  // Automatically detect if the phone is already connected/bonded to the ESP32
   async function autoDetect() {
     loadConfig();
+    const classic = getClassicBt();
+    if (classic) {
+      const paired = await listPairedDevices();
+      if (connected) return true;
+      const lastAddr = (() => { try { return localStorage.getItem('rusty-last-bt-addr') || ''; } catch { return ''; } })();
+      const prefix = (config.devicePrefix || '').toLowerCase();
+      const match =
+        paired.find(d => lastAddr && d.address === lastAddr) ||
+        paired.find(d => prefix && (d.name || '').toLowerCase().includes(prefix)) ||
+        paired.find(d => /esp32|rusty|hc-05|hc-06|bt/i.test(d.name || ''));
+      if (match) return await connectClassicAddress(match.address, match.name);
+      onStatus({
+        connected: false,
+        message: paired.length
+          ? 'Tap your ESP32 below to connect (Classic Bluetooth Serial).'
+          : 'Pair your ESP32 in Phone Bluetooth Settings first, then tap Refresh.'
+      });
+      return false;
+    }
+
     const nativeBle = getNativeBle();
     if (nativeBle) {
       try {
-        await initNative(nativeBle);
-        // 1. Check already-connected OS BLE devices
+        await initNativeBle(nativeBle);
         const { devices = [] } = await nativeBle.getConnectedDevices({ services: [config.serviceUuid] }).catch(() => ({ devices: [] }));
-        const prefix = (config.devicePrefix || '').toLowerCase();
-        let match = devices.find(d => !prefix || (d.name || '').toLowerCase().includes(prefix)) || devices[0];
-
-        // 2. On Android, also check OS-bonded (paired in Phone Settings) devices
-        if (!match && nativeBle.getBondedDevices) {
-          const bonded = await nativeBle.getBondedDevices().catch(() => ({ devices: [] }));
-          match = (bonded.devices || []).find(d =>
-            (prefix && (d.name || '').toLowerCase().includes(prefix)) ||
-            /esp32|rusty/i.test(d.name || '')
-          );
-        }
-
-        if (match) {
-          onStatus({ connected: false, message: `Detected paired ${match.name || 'ESP32'}. Linking…` });
-          return await attachNativeDevice(nativeBle, match);
-        }
-        onStatus({ connected: false, message: 'Native Bluetooth ready. Pair ESP32 or tap Connect.' });
-        return false;
-      } catch (err) {
-        onStatus({ connected: false, message: err?.message || 'Bluetooth check failed.' });
-        return false;
-      }
-    }
-
-    // Web Bluetooth auto-reconnect for previously authorized devices
-    if (typeof navigator !== 'undefined' && navigator.bluetooth?.getDevices) {
-      try {
-        const list = await navigator.bluetooth.getDevices();
-        const prefix = (config.devicePrefix || '').toLowerCase();
-        const prev = list.find(d => !prefix || (d.name || '').toLowerCase().includes(prefix)) || list[0];
-        if (prev) return await attachWebDevice(prev);
+        if (devices[0]) return await attachNativeBleDevice(nativeBle, devices[0]);
       } catch {}
     }
     return false;
-  }
-
-  async function attachWebDevice(webDevice) {
-    device = webDevice;
-    device.addEventListener('gattserverdisconnected', () => {
-      connected = false; txChar = null; rxChar = null;
-      onStatus({ connected: false, message: 'ESP32 Bluetooth disconnected.' });
-    });
-    const server = await device.gatt.connect();
-    const service = await server.getPrimaryService(config.serviceUuid);
-    txChar = await service.getCharacteristic(config.txCharUuid);
-    try {
-      rxChar = await service.getCharacteristic(config.rxCharUuid);
-      await rxChar.startNotifications();
-      rxChar.addEventListener('characteristicvaluechanged', e => {
-        const raw = decoder.decode(e.target.value).trim();
-        try { onTelemetry(JSON.parse(raw)); } catch { onTelemetry({ raw }); }
-      });
-    } catch {}
-    connected = true;
-    onStatus({ connected: true, deviceName: device.name || 'ESP32', message: `Connected to ${device.name || 'ESP32'} (Offline BLE)` });
-    return true;
   }
 
   async function connect(customConfig = null) {
     if (customConfig) saveConfig(customConfig);
     else loadConfig();
 
+    const classic = getClassicBt();
+    if (classic) {
+      return await autoDetect();
+    }
+
     const nativeBle = getNativeBle();
     if (nativeBle) {
       try {
-        await initNative(nativeBle);
-        // Try auto-detecting already-paired/connected device first
-        if (await autoDetect()) return true;
-        onStatus({ connected: false, message: 'Scanning for ESP32 via native Bluetooth…' });
+        await initNativeBle(nativeBle);
+        onStatus({ connected: false, message: 'Scanning for ESP32 BLE…' });
         const dev = await nativeBle.requestDevice({
           services: [config.serviceUuid],
           namePrefix: config.devicePrefix || undefined,
           optionalServices: [config.serviceUuid]
         });
-        return await attachNativeDevice(nativeBle, dev);
+        return await attachNativeBleDevice(nativeBle, dev);
       } catch (err) {
-        connected = false;
-        onStatus({ connected: false, message: err?.message || 'Native Bluetooth connect cancelled.' });
+        onStatus({ connected: false, message: err?.message || 'BLE cancelled.' });
         return false;
       }
     }
 
     if (!isSupported()) {
-      onStatus({
-        connected: false,
-        message: 'Install the native Rusty Android/iOS app for direct offline OS Bluetooth auto-detect.'
-      });
+      onStatus({ connected: false, message: 'Use the native Rusty Android app for Serial Bluetooth.' });
       return false;
     }
-
     try {
-      onStatus({ connected: false, message: 'Scanning for ESP32 via Bluetooth…' });
-      const filters = config.devicePrefix
-        ? [{ namePrefix: config.devicePrefix }, { services: [config.serviceUuid] }]
-        : [{ services: [config.serviceUuid] }];
-
       const chosen = await navigator.bluetooth.requestDevice({
-        filters,
-        optionalServices: [config.serviceUuid]
-      }).catch(() => navigator.bluetooth.requestDevice({
         acceptAllDevices: true,
         optionalServices: [config.serviceUuid]
-      }));
-      return await attachWebDevice(chosen);
+      });
+      device = chosen;
+      const server = await device.gatt.connect();
+      const service = await server.getPrimaryService(config.serviceUuid);
+      txChar = await service.getCharacteristic(config.txCharUuid);
+      connected = true;
+      transport = 'web';
+      onStatus({ connected: true, deviceName: device.name || 'ESP32', message: `Connected to ${device.name || 'ESP32'}` });
+      return true;
     } catch (err) {
-      connected = false;
-      onStatus({ connected: false, message: err?.message || 'Bluetooth connection cancelled.' });
+      onStatus({ connected: false, message: err?.message || 'Bluetooth cancelled.' });
       return false;
     }
   }
 
   async function disconnect() {
+    const classic = getClassicBt();
+    if (classic && transport === 'classic') {
+      try { await classic.disconnect(); } catch {}
+    }
     const nativeBle = getNativeBle();
     if (nativeBle && nativeDeviceId) {
       try { await nativeBle.disconnect({ deviceId: nativeDeviceId }); } catch {}
@@ -207,40 +233,36 @@ export function createBleController({ onStatus = () => {}, onTelemetry = () => {
     }
     try { device?.gatt?.disconnect(); } catch {}
     connected = false;
+    transport = 'none';
     txChar = null;
     rxChar = null;
     onStatus({ connected: false, message: 'Disconnected from ESP32.' });
   }
 
-  async function writeLine(payload, force = false) {
+  async function writeRaw(raw, force = false) {
     if (!connected) return false;
     const now = Date.now();
     if (!force && (writing || now - lastSendAt < 45)) return false;
     writing = true;
     lastSendAt = now;
     try {
+      const classic = getClassicBt();
+      if (classic && transport === 'classic') {
+        await classic.write({ data: raw });
+        return true;
+      }
       const nativeBle = getNativeBle();
       if (nativeBle && nativeDeviceId) {
-        const value = textToHex(`${payload}\n`);
+        const value = textToHex(raw);
         try {
-          await nativeBle.writeWithoutResponse({
-            deviceId: nativeDeviceId,
-            service: config.serviceUuid,
-            characteristic: config.txCharUuid,
-            value
-          });
+          await nativeBle.writeWithoutResponse({ deviceId: nativeDeviceId, service: config.serviceUuid, characteristic: config.txCharUuid, value });
         } catch {
-          await nativeBle.write({
-            deviceId: nativeDeviceId,
-            service: config.serviceUuid,
-            characteristic: config.txCharUuid,
-            value
-          });
+          await nativeBle.write({ deviceId: nativeDeviceId, service: config.serviceUuid, characteristic: config.txCharUuid, value });
         }
         return true;
       }
       if (!txChar) return false;
-      const bytes = encoder.encode(`${payload}\n`);
+      const bytes = encoder.encode(raw);
       if (txChar.properties?.writeWithoutResponse && txChar.writeValueWithoutResponse) {
         await txChar.writeValueWithoutResponse(bytes);
       } else {
@@ -255,26 +277,43 @@ export function createBleController({ onStatus = () => {}, onTelemetry = () => {
   }
 
   function sendDrive(x, y, speedCap = 0.7) {
+    if (config.protocol === 'fblrs') {
+      let cmd = 'S';
+      if (Math.hypot(x, y) > 0.25) {
+        if (Math.abs(y) >= Math.abs(x)) cmd = y > 0 ? 'F' : 'B';
+        else cmd = x > 0 ? 'R' : 'L';
+      }
+      if (cmd === lastCharCmd && cmd !== 'S') return false;
+      lastCharCmd = cmd;
+      return writeRaw(`${cmd}\n`, cmd === 'S');
+    }
     const cap = Math.max(0.15, Math.min(1, speedCap));
     const left = Math.max(-1, Math.min(1, y + x)) * cap;
     const right = Math.max(-1, Math.min(1, y - x)) * cap;
-    return writeLine(`D:${Math.round(left * 255)},${Math.round(right * 255)}`);
+    return writeRaw(`D:${Math.round(left * 255)},${Math.round(right * 255)}\n`);
   }
 
-  function emergencyStop() { return writeLine('STOP', true); }
-  function sendGesture(gesture) { return writeLine(`G:${gesture}`, true); }
-  function sendMode(mode) { return writeLine(`M:${mode}`, true); }
+  function emergencyStop() {
+    lastCharCmd = 'S';
+    return writeRaw(config.protocol === 'fblrs' ? 'S\n' : 'STOP\n', true);
+  }
+  function sendGesture(gesture) { return writeRaw(`G:${gesture}\n`, true); }
+  function sendMode(mode) { return writeRaw(`M:${mode}\n`, true); }
 
   loadConfig();
   return {
+    hasClassic,
     isNative,
     isSupported,
     isConnected: () => connected,
     getConfig: () => ({ ...config }),
     saveConfig,
+    listPairedDevices,
+    connectClassicAddress,
     autoDetect,
     connect,
     disconnect,
+    writeRaw,
     sendDrive,
     emergencyStop,
     sendGesture,

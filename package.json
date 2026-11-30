@@ -10,7 +10,8 @@
     "test:visual": "node qa/probe.mjs",
     "cap:sync": "npx cap sync",
     "cap:android": "npx cap sync android && npx cap open android",
-    "cap:ios": "npx cap sync ios && npx cap open ios"
+    "cap:ios": "npx cap sync ios && npx cap open ios",
+    "build:apk": "npx cap sync android && cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home ANDROID_HOME=$HOME/Library/Android/sdk ./gradlew assembleDebug"
   },
   "dependencies": {
     "@capacitor-community/bluetooth-le": "^8.4.0",

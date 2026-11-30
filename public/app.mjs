@@ -21,7 +21,7 @@ const nativeRole = (() => {
   try {
     const saved = localStorage.getItem('rusty-native-role');
     if (saved === 'admin' || saved === 'face') return saved;
-  } catch {}
+  } catch { }
   return window.innerWidth < 740 ? 'admin' : 'face';
 })();
 const controller = isNativeApp ? nativeRole === 'admin' : /^\/(?:admin|control)(?:\/|$)/.test(location.pathname);
@@ -32,7 +32,7 @@ const store = {
     catch { return fallback; }
   },
   set(key, value) {
-    try { localStorage.setItem(`rusty-${key}`, value); } catch {}
+    try { localStorage.setItem(`rusty-${key}`, value); } catch { }
   }
 };
 
@@ -692,9 +692,7 @@ else {
 
     <div class="start-overlay" id="onboarding">
       <div class="welcome">
-        ${brand}
-        <span class="eyebrow">XENITH FEST · ST. XAVIER'S MUMBAI</span>
-        <h1>Hey! I'm Rusty 2.0.</h1>
+        <h1>Hey! I'm Rusty</h1>
         <p>Your friendly fest robot with Gemini conversations, custom voices, mini-games, and offline Bluetooth control.</p>
         <button class="primary" id="start">Start robot</button>
         <div class="help">Tap once to unlock audio & microphone on iPad.</div>
@@ -728,7 +726,7 @@ else {
     $('#onboarding').hidden = true;
     state.status = 'Starting microphone';
     if ('speechSynthesis' in window) {
-      try { window.speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch {}
+      try { window.speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch { }
     }
     refreshVoiceLists();
     startListening();
@@ -746,7 +744,7 @@ else {
     stopSpeech();
     if (recognition) {
       for (const ev of ['onstart', 'onend', 'onerror', 'onresult', 'onaudiostart', 'onspeechstart', 'onnomatch']) recognition[ev] = null;
-      try { recognition.abort(); } catch {}
+      try { recognition.abort(); } catch { }
     }
     recognizing = false; micBlocked = false; micFailures = 0; listeningWanted = true;
     $('#locallistening').checked = true; resumeAt = 0; startListening();
@@ -1086,7 +1084,7 @@ async function askGemini(userText) {
       clearTimeout(timer);
       return await res.json();
     }
-  } catch {}
+  } catch { }
 
   // 2. Direct browser Gemini API fallback if user entered key in iPad settings (works even without Node backend!)
   if (apiKey) {
@@ -1112,7 +1110,7 @@ async function askGemini(userText) {
         clearTimeout(timer);
         return parseGeminiResponse(data?.candidates?.[0]?.content?.parts?.[0]?.text || '');
       }
-    } catch {}
+    } catch { }
   }
 
   clearTimeout(timer);
@@ -1381,7 +1379,7 @@ function scheduleIdle() {
 function pauseListening() {
   clearTimeout(micTimer);
   state.listening = false;
-  try { recognition?.abort(); } catch {}
+  try { recognition?.abort(); } catch { }
   publish();
 }
 
@@ -1543,4 +1541,4 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('offline', () => { socket?.close(); });
 window.addEventListener('online', () => { if (!socket || socket.readyState > 1) connect(); });
 connect();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => { });
