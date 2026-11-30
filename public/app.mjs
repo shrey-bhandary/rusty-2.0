@@ -134,7 +134,6 @@ if (controller) {
     <div class="start-overlay" id="pinGate" ${adminUnlocked ? 'hidden' : ''}>
       <div class="welcome">
         ${brand}
-        <span class="eyebrow">SINGLE CONTROLLER LOCK</span>
         <h1>Enter Security Code</h1>
         <p>Enter PIN to unlock Bluetooth Drive, Face Control & Visitors.</p>
         <form id="pinForm" style="display:grid;gap:10px">
@@ -392,7 +391,7 @@ if (controller) {
     e.preventDefault();
     if ($('#pinInput').value.trim() === ADMIN_PIN) {
       adminUnlocked = true;
-      try { sessionStorage.setItem('rusty-pin-ok', '1'); } catch {}
+      try { sessionStorage.setItem('rusty-pin-ok', '1'); } catch { }
       $('#pinGate').hidden = true;
       $('#pinError').textContent = '';
       $('#pinInput').value = '';
@@ -404,7 +403,7 @@ if (controller) {
   });
   $('#lockAdminBtn').onclick = () => {
     adminUnlocked = false;
-    try { sessionStorage.removeItem('rusty-pin-ok'); } catch {}
+    try { sessionStorage.removeItem('rusty-pin-ok'); } catch { }
     ble?.disconnect();
     $('#pinGate').hidden = false;
     $('#pinInput').focus();
@@ -428,7 +427,7 @@ if (controller) {
   // Face & Talk controls
   document.querySelectorAll('[data-emotion]').forEach(b => { b.onclick = () => command({ action: 'emotion', emotion: b.dataset.emotion }); });
   document.querySelectorAll('[data-phrase]').forEach(b => { b.onclick = () => command({ action: 'say', phraseId: b.dataset.phrase }); });
-  $('#stop').onclick = () => command({ action: 'stop' });
+  $('#stop').onclick = () => { stopActiveAudio(); command({ action: 'stop' }); };
   bindSettings('remote', command);
 
   $('#customSpeakForm').addEventListener('submit', e => {

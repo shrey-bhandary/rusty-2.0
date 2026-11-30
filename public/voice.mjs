@@ -89,17 +89,30 @@ export function pickSystemVoice(preferredName = '') {
 }
 
 let activeAudio = null;
+let activeFetchAbort = null;
+let playSeq = 0;
 
 export function stopActiveAudio() {
+  playSeq++;
+  if (activeFetchAbort) {
+    try { activeFetchAbort.abort(); } catch {}
+    activeFetchAbort = null;
+  }
   if (activeAudio) {
     try {
+      activeAudio.onended = null;
+      activeAudio.onerror = null;
       activeAudio.pause();
       activeAudio.currentTime = 0;
+      activeAudio.src = '';
     } catch {}
     activeAudio = null;
   }
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-    try { window.speechSynthesis.cancel(); } catch {}
+    try {
+      window.speechSynthesis.pause();
+      window.speechSynthesis.cancel();
+    } catch {}
   }
 }
 
@@ -138,12 +151,15 @@ export async function speakWithEngine({
   onError = () => {}
 }) {
   stopActiveAudio();
+  const mySeq = playSeq;
 
   // 1. Custom Recorded Voice (Your Own Voice — 100% Offline)
   if ((voiceEngine === 'custom' || voiceEngine === 'system') && phraseId) {
     const clip = await getCustomClip(phraseId);
+    if (mySeq !== playSeq) return 'cancelled';
     if (clip?.blob) {
       playBlob(clip.blob, volume, onEnd, () => {
+        if (mySeq !== playSeq) return;
         speakSystem({ text, volume, pitch, rate, voiceName, onEnd, onError });
       });
       return 'custom';
@@ -154,6 +170,7 @@ export async function speakWithEngine({
   if (voiceEngine === 'gemini' && navigator.onLine) {
     try {
       const controller = new AbortController();
+      activeFetchAbort = controller;
       const timeout = setTimeout(() => controller.abort(), 5000);
       const headers = { 'Content-Type': 'application/json' };
       if (geminiApiKey) headers['X-Gemini-Key'] = geminiApiKey;
@@ -165,21 +182,27 @@ export async function speakWithEngine({
         signal: controller.signal
       });
       clearTimeout(timeout);
+      if (activeFetchAbort === controller) activeFetchAbort = null;
+      if (mySeq !== playSeq) return 'cancelled';
       if (res.ok) {
         const data = await res.json();
+        if (mySeq !== playSeq) return 'cancelled';
         if (data.audioBase64) {
           const blob = base64ToBlob(data.audioBase64, data.mimeType || 'audio/wav');
           playBlob(blob, volume, onEnd, () => {
+            if (mySeq !== playSeq) return;
             speakSystem({ text, volume, pitch, rate, voiceName, onEnd, onError });
           });
           return 'gemini';
         }
       }
     } catch {
+      if (mySeq !== playSeq) return 'cancelled';
       // Fall through cleanly to offline system voice
     }
   }
 
+  if (mySeq !== playSeq) return 'cancelled';
   // 3. System Voice Switcher (100% Offline)
   speakSystem({ text, volume, pitch, rate, voiceName, onEnd, onError });
   return 'system';
