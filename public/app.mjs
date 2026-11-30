@@ -14,7 +14,17 @@ import {
 import { pickTriviaRound, playRps, WHEEL_SLICES } from './games.mjs';
 
 const $ = selector => document.querySelector(selector);
-const controller = /^\/(?:admin|control)(?:\/|$)/.test(location.pathname);
+const isNativeApp = typeof window !== 'undefined' && Boolean(window.Capacitor?.isNativePlatform?.());
+const API_BASE = isNativeApp ? 'https://rusty.xenithfest.in' : '';
+const nativeRole = (() => {
+  if (!isNativeApp) return null;
+  try {
+    const saved = localStorage.getItem('rusty-native-role');
+    if (saved === 'admin' || saved === 'face') return saved;
+  } catch {}
+  return window.innerWidth < 740 ? 'admin' : 'face';
+})();
+const controller = isNativeApp ? nativeRole === 'admin' : /^\/(?:admin|control)(?:\/|$)/.test(location.pathname);
 
 const store = {
   get(key, fallback = '') {
@@ -51,7 +61,7 @@ let recognition, recognizing = false, micBlocked = false, micFailures = 0, micTi
 let speechGeneration = 0, speechTimer, idleTimer, wakeLock, lastActivity = Date.now(), speaking = false;
 let listeningWanted = true, idlePhraseIndex = 0, jokeIdx = -1, roastIdx = -1;
 let chatHistory = [];
-let activeTab = 'face';
+let activeTab = isNativeApp ? 'drive' : 'face';
 let ble = null;
 let bleSpeedCap = 0.7;
 
@@ -117,6 +127,7 @@ if (controller) {
         <div class="status-strip">
           <span class="pill" id="blePill"><i class="dot"></i>BLE OFF</span>
           <span class="pill" id="connection"><i class="dot"></i>CONNECTING</span>
+          ${isNativeApp ? '<button class="small-btn" id="switchRoleBtn">Face Mode</button>' : ''}
         </div>
       </header>
 
@@ -325,6 +336,10 @@ if (controller) {
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   };
   document.querySelectorAll('.tab-btn').forEach(b => { b.onclick = () => switchTab(b.dataset.tab); });
+  switchTab(activeTab);
+  if ($('#switchRoleBtn')) {
+    $('#switchRoleBtn').onclick = () => { localStorage.setItem('rusty-native-role', 'face'); location.reload(); };
+  }
 
   // Pairing
   $('#pairCode').value = new URLSearchParams(location.search).get('code') || joinedCode;
@@ -409,7 +424,7 @@ if (controller) {
     onStatus: s => {
       $('#bleStatusText').textContent = s.message;
       $('#blePill').classList.toggle('online', Boolean(s.connected));
-      $('#blePill').innerHTML = `<i class="dot"></i>${s.connected ? 'BLE Ready' : 'BLE Off'}`;
+      $('#blePill').innerHTML = `<i class="dot"></i>${s.connected ? 'BLE ON' : 'BLE OFF'}`;
       $('#bleConnectBtn').hidden = Boolean(s.connected);
       $('#bleDisconnectBtn').hidden = !s.connected;
     },
@@ -417,6 +432,7 @@ if (controller) {
       if (t.battV) $('#bleStatusText').textContent = `ESP32 Connected · Battery ${t.battV}V`;
     }
   });
+  ble.autoDetect();
   const cfg = ble.getConfig();
   $('#blePrefix').value = cfg.devicePrefix;
   $('#bleService').value = cfg.serviceUuid;
@@ -590,6 +606,7 @@ else {
         <div class="code" id="pairingCode">— — —</div>
         <p class="help" id="relayStatus">Connecting to relay… The face works 100% offline.</p>
         <a id="controlLink" href="/admin" target="_blank" rel="noopener">Open /admin panel ↗</a>
+        ${isNativeApp ? '<button id="switchToAdminBtn" style="width:100%;margin-top:8px">Switch Device to Admin Mode</button>' : ''}
         <p class="help" style="margin-top:6px">Admin URL: <span id="controlAddress"></span></p>
       </section>
 
@@ -689,6 +706,9 @@ else {
   const openSettings = () => { $('#settings').hidden = false; $('#closeSettings').focus(); refreshVoiceLists(); };
   $('#openSettings').onclick = openSettings;
   $('#closeSettings').onclick = () => { $('#settings').hidden = true; };
+  if ($('#switchToAdminBtn')) {
+    $('#switchToAdminBtn').onclick = () => { localStorage.setItem('rusty-native-role', 'admin'); location.reload(); };
+  }
 
   let previousTap = 0;
   $('#face').addEventListener('pointerup', () => {
@@ -1056,7 +1076,7 @@ async function askGemini(userText) {
     // 1. Try local/hosted server /api/chat first
     const headers = { 'Content-Type': 'application/json' };
     if (apiKey) headers['X-Gemini-Key'] = apiKey;
-    const res = await fetch('/api/chat', {
+    const res = await fetch(`${API_BASE}/api/chat`, {
       method: 'POST',
       headers,
       body: JSON.stringify({ message: userText, history: chatHistory.slice(-6), fest }),

@@ -157,7 +157,8 @@ export async function speakWithEngine({
       const timeout = setTimeout(() => controller.abort(), 5000);
       const headers = { 'Content-Type': 'application/json' };
       if (geminiApiKey) headers['X-Gemini-Key'] = geminiApiKey;
-      const res = await fetch('/api/tts', {
+      const apiBase = window.Capacitor?.isNativePlatform?.() ? 'https://rusty.xenithfest.in' : '';
+      const res = await fetch(`${apiBase}/api/tts`, {
         method: 'POST',
         headers,
         body: JSON.stringify({ text, voice: geminiVoice }),

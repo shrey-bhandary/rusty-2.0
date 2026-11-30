@@ -1,0 +1,18 @@
+{
+  "appId": "in.xenithfest.rusty",
+  "appName": "Rusty 2.0",
+  "webDir": "public",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "BluetoothLe": {
+      "displayStrings": {
+        "scanning": "Scanning for Rusty ESP32...",
+        "cancel": "Cancel",
+        "availableDevices": "Available Robots",
+        "noDeviceFound": "No ESP32 robot found"
+      }
+    }
+  }
+}
