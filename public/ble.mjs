@@ -109,10 +109,11 @@ export function createBleController({ onStatus = () => {}, onTelemetry = () => {
       transport = connected ? 'classic' : 'none';
       if (connected) {
         try { localStorage.setItem('rusty-last-bt-addr', address); } catch {}
+        try { await classic.write({ data: 'AUTH:2580\n' }); } catch {}
         onStatus({
           connected: true,
           deviceName: res.name || label || 'ESP32',
-          message: `Connected to ${res.name || label || address} (Serial BT Offline)`
+          message: `Connected to ${res.name || label || address} (Locked · Single Device)`
         });
       }
       return connected;

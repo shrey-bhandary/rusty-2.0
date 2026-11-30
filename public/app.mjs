@@ -26,6 +26,11 @@ const nativeRole = (() => {
 })();
 const controller = isNativeApp ? nativeRole === 'admin' : /^\/(?:admin|control)(?:\/|$)/.test(location.pathname);
 
+const ADMIN_PIN = '2580';
+let adminUnlocked = (() => {
+  try { return sessionStorage.getItem('rusty-pin-ok') === '1'; } catch { return false; }
+})();
+
 const store = {
   get(key, fallback = '') {
     try { return localStorage.getItem(`rusty-${key}`) ?? localStorage.getItem(`miso-${key}`) ?? fallback; }
@@ -126,12 +131,26 @@ const settingFields = prefix => `
 if (controller) {
   document.title = 'Rusty 2.0 — Admin';
   $('#app').innerHTML = `
+    <div class="start-overlay" id="pinGate" ${adminUnlocked ? 'hidden' : ''}>
+      <div class="welcome">
+        ${brand}
+        <span class="eyebrow">SINGLE CONTROLLER LOCK</span>
+        <h1>Enter Security Code</h1>
+        <p>Enter PIN to unlock Bluetooth Drive, Face Control & Visitors.</p>
+        <form id="pinForm" style="display:grid;gap:10px">
+          <input id="pinInput" type="password" inputmode="numeric" maxlength="8" placeholder="PIN" autocomplete="off" style="text-align:center;font-size:1.3rem;letter-spacing:.35em" required>
+          <button class="primary" type="submit">Unlock</button>
+        </form>
+        <p class="error" id="pinError" style="margin-top:8px"></p>
+      </div>
+    </div>
     <main class="remote">
       <header class="remote-header">
         ${brand}
         <div class="status-strip">
-          <span class="pill" id="blePill"><i class="dot"></i>BLE OFF</span>
+          <span class="pill" id="blePill"><i class="dot"></i>BT OFF</span>
           <span class="pill" id="connection"><i class="dot"></i>CONNECTING</span>
+          <button class="small-btn" id="lockAdminBtn">Lock</button>
           ${isNativeApp ? '<button class="small-btn" id="switchRoleBtn">Face Mode</button>' : ''}
         </div>
       </header>
@@ -368,12 +387,33 @@ if (controller) {
     $('#switchRoleBtn').onclick = () => { localStorage.setItem('rusty-native-role', 'face'); location.reload(); };
   }
 
-  // Pairing
-  $('#pairCode').value = new URLSearchParams(location.search).get('code') || joinedCode;
-  if (new URLSearchParams(location.search).has('code')) {
-    joinedCode = $('#pairCode').value.trim().toUpperCase();
-    store.set('code', joinedCode);
-  }
+  // Security PIN gate (2580)
+  $('#pinForm').addEventListener('submit', e => {
+    e.preventDefault();
+    if ($('#pinInput').value.trim() === ADMIN_PIN) {
+      adminUnlocked = true;
+      try { sessionStorage.setItem('rusty-pin-ok', '1'); } catch {}
+      $('#pinGate').hidden = true;
+      $('#pinError').textContent = '';
+      $('#pinInput').value = '';
+      ble?.autoDetect();
+    } else {
+      $('#pinError').textContent = 'Wrong security code.';
+      $('#pinInput').value = '';
+    }
+  });
+  $('#lockAdminBtn').onclick = () => {
+    adminUnlocked = false;
+    try { sessionStorage.removeItem('rusty-pin-ok'); } catch {}
+    ble?.disconnect();
+    $('#pinGate').hidden = false;
+    $('#pinInput').focus();
+  };
+
+  // Pairing (defaults to fixed security code 2580)
+  $('#pairCode').value = new URLSearchParams(location.search).get('code') || joinedCode || ADMIN_PIN;
+  joinedCode = $('#pairCode').value.trim().toUpperCase();
+  store.set('code', joinedCode);
   $('#joinForm').addEventListener('submit', event => {
     event.preventDefault();
     const nextCode = $('#pairCode').value.trim().toUpperCase();
@@ -496,7 +536,7 @@ if (controller) {
       });
     }
   });
-  ble.autoDetect();
+  if (adminUnlocked) ble.autoDetect();
   const cfg = ble.getConfig();
   $('#blePrefix').value = cfg.devicePrefix;
   $('#bleService').value = cfg.serviceUuid;
