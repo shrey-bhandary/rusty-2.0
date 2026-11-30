@@ -11,7 +11,7 @@ import { createBleController } from './ble.mjs';
 import {
   loadVisitors, addVisitor, upsertVisitor, toggleFollowed, deleteVisitor, getVisitorStats, exportVisitorsCSV
 } from './visitors.mjs';
-import { pickTriviaRound, playRps, WHEEL_SLICES } from './games.mjs';
+import { pickTriviaRound, playRps, matchSpokenTriviaAnswer, WHEEL_SLICES } from './games.mjs';
 
 const $ = selector => document.querySelector(selector);
 const isNativeApp = typeof window !== 'undefined' && Boolean(window.Capacitor?.isNativePlatform?.());
@@ -1215,8 +1215,24 @@ function renderOverlay(overlay) {
   publish();
 }
 
+let activeGameVoiceHandler = null;
+let rpsStream = null;
+let rpsTimer = null;
+
+function stopRpsCamera() {
+  clearInterval(rpsTimer);
+  rpsTimer = null;
+  if (rpsStream) {
+    try { rpsStream.getTracks().forEach(t => t.stop()); } catch {}
+    rpsStream = null;
+  }
+}
+
 function openGame(game) {
   if (controller || !GAMES.includes(game)) return;
+  stopSelfieCamera();
+  stopRpsCamera();
+  activeGameVoiceHandler = null;
   state.activeGame = game;
   if (game !== 'none') { state.overlay = 'none'; $('#photoFrame').classList.add('hidden'); }
   if (game === 'none') {
@@ -1230,12 +1246,11 @@ function openGame(game) {
   const nav = `
     <div class="stage-head">
       <div class="button-row">
-        <button class="small-btn ${game === 'trivia' ? 'primary' : ''}" data-sw-game="trivia">🧠 Trivia</button>
-        <button class="small-btn ${game === 'rps' ? 'primary' : ''}" data-sw-game="rps">✊ RPS</button>
-        <button class="small-btn ${game === 'reaction' ? 'primary' : ''}" data-sw-game="reaction">⚡ Reaction</button>
-        <button class="small-btn ${game === 'wheel' ? 'primary' : ''}" data-sw-game="wheel">🎡 Wheel</button>
+        <button class="small-btn ${game === 'trivia' ? 'primary' : ''}" data-sw-game="trivia">Voice Quiz</button>
+        <button class="small-btn ${game === 'rps' ? 'primary' : ''}" data-sw-game="rps">Camera RPS</button>
+        <button class="small-btn ${game === 'wheel' ? 'primary' : ''}" data-sw-game="wheel">Voice Wheel</button>
       </div>
-      <button class="small-btn" id="closeStage">Close ✕</button>
+      <button class="small-btn" id="closeStage">Close</button>
     </div>`;
 
   const bindNav = () => {
@@ -1243,114 +1258,216 @@ function openGame(game) {
     document.querySelectorAll('[data-sw-game]').forEach(b => { b.onclick = () => openGame(b.dataset.swGame); });
   };
 
+  // ================= 1. VOICE-DRIVEN QUIZ (SPEAKS Q + OPTIONS, LISTENS FOR ANSWER) =================
   if (game === 'trivia') {
     const questions = pickTriviaRound(3);
-    let idx = 0, score = 0;
+    const letters = ['A', 'B', 'C', 'D'];
+    let idx = 0, score = 0, locked = false;
+
     const renderQ = () => {
+      locked = false;
       if (idx >= questions.length) {
-        setEmotion(score >= 2 ? 'love' : 'happy');
-        speakText(`You scored ${score} out of ${questions.length}! Awesome job!`, { emotion: score >= 2 ? 'love' : 'happy' });
-        $('#faceStage').innerHTML = `${nav}<div class="wheel-result">Final Score: ${score} / ${questions.length} 🎉</div><div class="button-row"><button class="primary" id="againBtn" style="flex:1">Play Again</button><button id="qrAfterGame" style="flex:1">📱 Follow on Insta</button></div>`;
+        activeGameVoiceHandler = spoken => {
+          if (/\b(again|replay|yes|one more)\b/i.test(spoken)) { openGame('trivia'); return true; }
+          if (/\b(stop|exit|quit|close|no)\b/i.test(spoken)) { openGame('none'); return true; }
+          return false;
+        };
+        const mood = score >= 2 ? 'love' : 'happy';
+        setEmotion(mood);
+        speakText(`Quiz finished! You scored ${score} out of ${questions.length}! Say again to play another round, or stop to exit.`, { emotion: mood });
+        $('#faceStage').innerHTML = `${nav}
+          <div class="wheel-result">FINAL SCORE: ${score} / ${questions.length}</div>
+          <p class="help" style="text-align:center">Say "Again" to replay or "Stop" to close.</p>`;
         bindNav();
-        $('#againBtn').onclick = () => openGame('trivia');
-        $('#qrAfterGame').onclick = () => renderOverlay('qr');
         return;
       }
+
       const q = questions[idx];
-      $('#faceStage').innerHTML = `${nav}<p style="font-size:1.08rem;font-weight:700;margin-bottom:12px">Q${idx + 1}/3: ${esc(q.q)}</p><div class="stage-grid">${q.options.map((opt, i) => `<button class="big-choice" data-opt="${i}">${esc(opt)}</button>`).join('')}</div>`;
+      $('#faceStage').innerHTML = `${nav}
+        <p style="font-size:1.05rem;font-weight:700;margin-bottom:10px">Q${idx + 1}/3: ${esc(q.q)}</p>
+        <div class="stage-grid">
+          ${q.options.map((opt, i) => `<div class="big-choice" data-opt="${i}" style="display:flex;align-items:center;padding:12px 14px;border:1px solid #2c2c2c;border-radius:6px"><strong>${letters[i]}.</strong>&nbsp;${esc(opt)}</div>`).join('')}
+        </div>
+        <p class="help" id="quizVoiceHint" style="margin-top:10px">Listening… say A, B, C, D or speak your answer aloud.</p>`;
       bindNav();
-      document.querySelectorAll('[data-opt]').forEach(btn => {
-        btn.onclick = () => {
-          const picked = Number(btn.dataset.opt);
-          const right = picked === q.answer;
-          btn.classList.add(right ? 'correct' : 'wrong');
-          if (right) { score++; setEmotion('happy'); speakText('Correct! Nice brain!', { emotion: 'happy' }); }
-          else { setEmotion('dizzy'); speakText(`Ooh close! The answer was ${q.options[q.answer]}.`, { emotion: 'dizzy' }); }
-          idx++;
-          setTimeout(renderQ, 1300);
-        };
-      });
+
+      const spokenPrompt = `Question ${idx + 1}. ${q.q} Option A: ${q.options[0]}. Option B: ${q.options[1]}. Option C: ${q.options[2]}. Option D: ${q.options[3]}. Say your answer!`;
+      speakText(spokenPrompt, { emotion: 'happy' });
+
+      const submitAnswer = picked => {
+        if (locked) return;
+        locked = true;
+        const right = picked === q.answer;
+        const card = document.querySelector(`[data-opt="${picked}"]`);
+        if (card) card.classList.add(right ? 'correct' : 'wrong');
+        const rightCard = document.querySelector(`[data-opt="${q.answer}"]`);
+        if (!right && rightCard) rightCard.classList.add('correct');
+        if (right) {
+          score++;
+          speakText(`Correct! ${q.options[q.answer]}!`, { emotion: 'happy' });
+        } else {
+          speakText(`Close! The right answer was Option ${letters[q.answer]}, ${q.options[q.answer]}.`, { emotion: 'dizzy' });
+        }
+        idx++;
+        setTimeout(renderQ, 3800);
+      };
+
+      activeGameVoiceHandler = spoken => {
+        if (/\b(stop|exit|quit|close)\b/i.test(spoken)) { openGame('none'); return true; }
+        if (/\b(repeat|again)\b/i.test(spoken)) { speakText(spokenPrompt, { emotion: 'happy' }); return true; }
+        const matched = matchSpokenTriviaAnswer(spoken, q);
+        if (matched >= 0) {
+          submitAnswer(matched);
+          return true;
+        }
+        if ($('#quizVoiceHint')) $('#quizVoiceHint').textContent = `Heard "${spoken}" — say A, B, C, or D!`;
+        speakText('Say option A, B, C, or D!', { emotion: 'thinking' });
+        return true;
+      };
     };
     renderQ();
-  } else if (game === 'rps') {
+  }
+
+  // ================= 2. CAMERA HAND-GESTURE ROCK PAPER SCISSORS =================
+  else if (game === 'rps') {
     let wins = 0, losses = 0, draws = 0;
-    const renderRps = (last = null) => {
-      const headline = last
-        ? `YOU: ${last.userChoice.toUpperCase()}  vs  RUSTY: ${last.botChoice.toUpperCase()}  —  ${last.outcome === 'win' ? 'YOU WIN' : last.outcome === 'lose' ? 'RUSTY WINS' : 'DRAW'}`
-        : 'ROCK · PAPER · SCISSORS — PICK YOUR MOVE';
-      $('#faceStage').innerHTML = `${nav}
-        <div class="wheel-result">
-          <div>${esc(headline)}</div>
-          <div class="help" style="margin-top:4px">YOU ${wins}  ·  RUSTY ${losses}  ·  DRAW ${draws}</div>
-        </div>
-        <div class="stage-grid">
-          <button class="big-choice" data-rps="rock">ROCK</button>
-          <button class="big-choice" data-rps="paper">PAPER</button>
-          <button class="big-choice" data-rps="scissors">SCISSORS</button>
-        </div>`;
-      bindNav();
-      document.querySelectorAll('[data-rps]').forEach(btn => {
-        btn.onclick = () => {
-          const res = playRps(btn.dataset.rps);
-          if (res.outcome === 'win') wins++;
-          else if (res.outcome === 'lose') losses++;
-          else draws++;
-          speakText(res.speech, { emotion: res.emotion });
-          renderRps(res);
-        };
-      });
+    let roundActive = false;
+
+    $('#faceStage').innerHTML = `${nav}
+      <div class="wheel-result" id="rpsHeadline">SHOW YOUR HAND TO THE CAMERA · YOU 0 · RUSTY 0</div>
+      <div style="position:relative;border-radius:8px;overflow:hidden;background:#000;border:1px solid #333">
+        <video id="rpsVideo" autoplay playsinline muted style="width:100%;max-height:30dvh;object-fit:cover;transform:scaleX(-1);display:block"></video>
+        <div id="rpsTimer" style="position:absolute;inset:0;display:grid;place-items:center;font-size:3rem;font-weight:800;color:#fff;text-shadow:0 2px 18px #000;pointer-events:none"></div>
+      </div>
+      <p class="help" id="rpsStatus" style="margin-top:8px;text-align:center">Hold Rock (fist), Paper (flat palm), or Scissors (2 fingers) clearly on SHOOT! Say "Again" for next round or "Stop" to exit.</p>`;
+    bindNav();
+
+    const video = $('#rpsVideo');
+    const timerEl = $('#rpsTimer');
+    const headlineEl = $('#rpsHeadline');
+    const statusEl = $('#rpsStatus');
+
+    const resolveChoice = (userChoice, reason = '') => {
+      roundActive = false;
+      if (!['rock', 'paper', 'scissors'].includes(userChoice)) {
+        setEmotion('smirk');
+        headlineEl.textContent = `INVALID GESTURE (${reason || 'not clear'}) · YOU ${wins} · RUSTY ${losses}`;
+        statusEl.textContent = 'Hold a clear Rock, Paper, or Scissors hand gesture in front of the camera. Say "Again" when ready!';
+        speakText('Hold up! I did not see a proper Rock, Paper, or Scissors hand gesture. Show your hand clearly and say again!', { emotion: 'smirk' });
+        return;
+      }
+      const res = playRps(userChoice);
+      if (res.outcome === 'win') wins++;
+      else if (res.outcome === 'lose') losses++;
+      else draws++;
+      headlineEl.textContent = `YOU: ${res.userChoice.toUpperCase()}  vs  RUSTY: ${res.botChoice.toUpperCase()}  —  ${res.outcome === 'win' ? 'YOU WIN' : res.outcome === 'lose' ? 'RUSTY WINS' : 'DRAW'}`;
+      statusEl.textContent = `Score — YOU ${wins} · RUSTY ${losses} · DRAW ${draws}. Say "Again" for next round or "Stop" to finish!`;
+      speakText(`I saw ${res.userChoice}! ${res.speech} Say again for another round!`, { emotion: res.emotion });
     };
-    renderRps();
-  } else if (game === 'reaction') {
-    let phase = 'idle', startTs = 0, waitTimer = null;
-    const renderReact = (msg = 'Tap to start Beat the Bot!') => {
-      $('#faceStage').innerHTML = `${nav}<button id="reactPad" class="reaction-pad ${phase}">${esc(msg)}</button>`;
-      bindNav();
-      $('#reactPad').onclick = () => {
-        if (phase === 'idle') {
-          phase = 'wait';
-          renderReact('WAIT FOR GREEN…');
-          waitTimer = setTimeout(() => {
-            phase = 'go'; startTs = performance.now();
-            setEmotion('surprised');
-            renderReact('TAP NOW!!');
-          }, 1400 + Math.random() * 2400);
-        } else if (phase === 'wait') {
-          clearTimeout(waitTimer); phase = 'idle';
-          speakText('Too early! Wait for green!', { emotion: 'smirk' });
-          renderReact('Too early! Tap to retry');
-        } else if (phase === 'go') {
-          const ms = Math.round(performance.now() - startTs);
-          phase = 'idle';
-          const fast = ms < 280;
-          speakText(fast ? `Whoa, ${ms} milliseconds! Lightning reflexes!` : `${ms} milliseconds! Try again to beat Rusty!`, { emotion: fast ? 'surprised' : 'happy' });
-          renderReact(`${ms} ms! Tap to play again`);
+
+    const runGestureRound = () => {
+      if (roundActive) return;
+      roundActive = true;
+      clearInterval(rpsTimer);
+      const steps = ['ROCK… (3)', 'PAPER… (2)', 'SCISSORS… (1)', 'SHOOT!'];
+      let stepIdx = 0;
+      timerEl.textContent = steps[0];
+      speakText('Rock, Paper, Scissors, Shoot!', { emotion: 'surprised' });
+
+      rpsTimer = setInterval(async () => {
+        stepIdx++;
+        if (stepIdx < steps.length) {
+          timerEl.textContent = steps[stepIdx];
+          return;
         }
-      };
+        clearInterval(rpsTimer);
+        rpsTimer = null;
+        timerEl.textContent = 'CHECKING…';
+
+        // Capture frame & classify hand gesture via Gemini Vision
+        if (rpsStream && navigator.onLine && video.videoWidth > 0) {
+          try {
+            const canvas = document.createElement('canvas');
+            canvas.width = 480;
+            canvas.height = Math.round((video.videoHeight / video.videoWidth) * 480) || 360;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const imageBase64 = canvas.toDataURL('image/jpeg', 0.72);
+            const res = await fetch(`${API_BASE}/api/rps-vision`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ imageBase64 })
+            });
+            timerEl.textContent = '';
+            if (res.ok) {
+              const data = await res.json();
+              resolveChoice(data.gesture, data.reason);
+              return;
+            }
+          } catch {}
+        }
+        // Offline / no-camera fallback: ask user to say rock, paper, or scissors
+        timerEl.textContent = '';
+        roundActive = false;
+        statusEl.textContent = 'Offline voice mode: say "Rock", "Paper", or "Scissors" aloud!';
+        speakText('Say Rock, Paper, or Scissors out loud!', { emotion: 'thinking' });
+      }, 950);
     };
-    renderReact();
-  } else if (game === 'wheel') {
-    const renderWheel = (msg = 'Tap Spin to try your Xenith luck!') => {
-      $('#faceStage').innerHTML = `${nav}<div class="wheel-result">${esc(msg)}</div><button id="spinBtn" class="primary" style="width:100%;min-height:58px;font-size:1.1rem">🎡 SPIN THE XENITH WHEEL</button>`;
+
+    activeGameVoiceHandler = spoken => {
+      if (/\b(stop|exit|quit|close)\b/i.test(spoken)) { openGame('none'); return true; }
+      if (/\b(again|next|ready|play|shoot|go)\b/i.test(spoken)) { runGestureRound(); return true; }
+      const voiceMove = spoken.match(/\b(rock|paper|scissors)\b/i);
+      if (voiceMove) { resolveChoice(voiceMove[1].toLowerCase(), 'spoken'); return true; }
+      return false;
+    };
+
+    (async () => {
+      try {
+        if (navigator.mediaDevices?.getUserMedia) {
+          rpsStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+            audio: false
+          });
+          video.srcObject = rpsStream;
+          await video.play();
+        }
+      } catch {
+        statusEl.textContent = 'Camera unavailable — say "Rock", "Paper", or "Scissors" aloud!';
+      }
+      runGestureRound();
+    })();
+  }
+
+  // ================= 3. VOICE-DRIVEN SPIN THE WHEEL =================
+  else if (game === 'wheel') {
+    const runSpin = () => {
+      $('#faceStage').innerHTML = `${nav}<div class="wheel-result" id="wheelBox">SPINNING…</div><p class="help" style="text-align:center">Say "Spin" or "Again" to spin again, or "Stop" to close.</p>`;
       bindNav();
-      $('#spinBtn').onclick = () => {
-        $('#spinBtn').disabled = true;
-        setEmotion('surprised');
-        let ticks = 0;
-        const spin = setInterval(() => {
-          const preview = WHEEL_SLICES[ticks % WHEEL_SLICES.length];
-          $('.wheel-result').textContent = `🎡 ${preview.label}`;
-          if (++ticks >= 12) {
-            clearInterval(spin);
-            const win = WHEEL_SLICES[Math.floor(Math.random() * WHEEL_SLICES.length)];
-            $('.wheel-result').textContent = `🎉 ${win.label}`;
-            $('#spinBtn').disabled = false;
-            speakText(win.speech, { emotion: win.emotion, overlay: win.overlay !== 'none' ? win.overlay : undefined });
-          }
-        }, 90);
-      };
+      setEmotion('surprised');
+      let ticks = 0;
+      const spin = setInterval(() => {
+        const preview = WHEEL_SLICES[ticks % WHEEL_SLICES.length];
+        if ($('#wheelBox')) $('#wheelBox').textContent = preview.label.toUpperCase();
+        if (++ticks >= 12) {
+          clearInterval(spin);
+          const win = WHEEL_SLICES[Math.floor(Math.random() * WHEEL_SLICES.length)];
+          if ($('#wheelBox')) $('#wheelBox').textContent = win.label.toUpperCase();
+          speakText(win.speech, { emotion: win.emotion, overlay: win.overlay !== 'none' ? win.overlay : undefined });
+        }
+      }, 90);
     };
-    renderWheel();
+    activeGameVoiceHandler = spoken => {
+      if (/\b(stop|exit|quit|close)\b/i.test(spoken)) { openGame('none'); return true; }
+      if (/\b(spin|again|go|yes)\b/i.test(spoken)) { runSpin(); return true; }
+      return false;
+    };
+    runSpin();
+  }
+
+  else if (game === 'reaction') {
+    openGame('rps');
+    return;
   } else if (game === 'joke') {
     const pick = randomItem(JOKES, jokeIdx); jokeIdx = pick.index;
     speakText(pick.item, { emotion: 'smirk' });
@@ -1425,6 +1542,12 @@ async function handleUserTranscript(transcript) {
   const clean = transcript.trim();
   if (!clean) return;
   state.lastUserText = clean;
+
+  // If a voice/gesture game is currently active, let the game handle spoken answers/commands first!
+  if (activeGameVoiceHandler && activeGameVoiceHandler(clean)) {
+    publish();
+    return;
+  }
 
   // Offline auto-capture if visitor mentions their name/college/insta
   const offlineVisitor = extractVisitorFromSpeech(clean);

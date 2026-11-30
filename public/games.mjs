@@ -56,6 +56,34 @@ export function pickTriviaRound(count = 3) {
   return pool.slice(0, count);
 }
 
+export function matchSpokenTriviaAnswer(transcript, question) {
+  if (typeof transcript !== 'string' || !question?.options) return -1;
+  const clean = transcript.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean) return -1;
+  const tokens = clean.split(' ');
+  const letterMap = {
+    a: 0, first: 0, one: 0, '1': 0,
+    b: 1, second: 1, two: 1, '2': 1,
+    c: 2, third: 2, three: 2, '3': 2,
+    d: 3, fourth: 3, four: 3, '4': 3
+  };
+  for (const w of tokens) {
+    if (Object.hasOwn(letterMap, w) && letterMap[w] < question.options.length) {
+      // Avoid false match when "a" is used as an article inside a longer sentence unless paired with "option a"
+      if (w === 'a' && tokens.length > 2 && !/\boption a\b|\banswer a\b/.test(clean)) continue;
+      return letterMap[w];
+    }
+  }
+  // Match by option text words
+  let bestIdx = -1, bestHits = 0;
+  question.options.forEach((opt, i) => {
+    const optWords = opt.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').trim().split(/\s+/).filter(w => w.length >= 2);
+    const hits = optWords.filter(w => clean.includes(w)).length;
+    if (hits > bestHits) { bestHits = hits; bestIdx = i; }
+  });
+  return bestHits > 0 ? bestIdx : -1;
+}
+
 export function playRps(userChoice) {
   const choices = ['rock', 'paper', 'scissors'];
   const icons = { rock: '🪨 Rock', paper: '📄 Paper', scissors: '✂️ Scissors' };

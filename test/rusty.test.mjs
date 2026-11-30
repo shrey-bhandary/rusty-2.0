@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateCommand, parseGeminiResponse, buildGeminiSystemPrompt, extractVisitorFromSpeech } from '../public/brain.mjs';
-import { pickTriviaRound, playRps } from '../public/games.mjs';
+import { pickTriviaRound, playRps, matchSpokenTriviaAnswer } from '../public/games.mjs';
 import { createRelayServer } from '../relay.mjs';
 
 test('Rusty 2.0 extended commands validate properly and reject malformed inputs', () => {
@@ -41,9 +41,13 @@ test('Offline speech visitor extractor captures name, college, and Instagram whi
   assert.equal(extractVisitorFromSpeech('I am happy today'), null);
 });
 
-test('Offline mini-games return valid rounds and outcomes', () => {
+test('Offline mini-games return valid rounds, spoken quiz matching, and outcomes', () => {
   const round = pickTriviaRound(3);
   assert.equal(round.length, 3);
+  const sampleQ = { q: 'Brain?', options: ['ESP32', 'Intel i9', 'Raspberry Pi 5', 'GameBoy'], answer: 0 };
+  assert.equal(matchSpokenTriviaAnswer('option A', sampleQ), 0);
+  assert.equal(matchSpokenTriviaAnswer('I think it is ESP32', sampleQ), 0);
+  assert.equal(matchSpokenTriviaAnswer('option B', sampleQ), 1);
   const rps = playRps('rock');
   assert.ok(['win', 'lose', 'draw'].includes(rps.outcome));
   assert.ok(rps.speech.length > 0);

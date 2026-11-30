@@ -222,6 +222,49 @@ export function createRelayServer({
       }
     }
 
+    // API: Gemini Vision Hand-Gesture Classifier for Rock-Paper-Scissors
+    if (path === '/api/rps-vision' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req, 2_000_000);
+        const imageBase64 = typeof body.imageBase64 === 'string' ? body.imageBase64.replace(/^data:image\/[a-z]+;base64,/i, '') : '';
+        const apiKey = (req.headers['x-gemini-key'] || process.env.GEMINI_API_KEY || '').toString().trim();
+        if (!imageBase64 || !apiKey) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ gesture: 'invalid', reason: 'unavailable' }));
+        }
+        const prompt = 'Classify the hand gesture for Rock Paper Scissors: "rock" (closed fist), "paper" (open flat hand), "scissors" (two fingers V), or "invalid" (no clear hand). Return JSON ONLY: {"gesture":"rock|paper|scissors|invalid","reason":"short reason"}';
+        const geminiRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType: 'image/jpeg', data: imageBase64 } }] }],
+              generationConfig: { temperature: 0.1, maxOutputTokens: 80, responseMimeType: 'application/json' }
+            })
+          }
+        );
+        if (!geminiRes.ok) {
+          res.writeHead(502, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ gesture: 'invalid', reason: 'vision error' }));
+        }
+        const data = await geminiRes.json();
+        const raw = (data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
+        let out = { gesture: 'invalid', reason: 'unclear' };
+        try {
+          const obj = JSON.parse(raw);
+          if (['rock', 'paper', 'scissors', 'invalid'].includes(String(obj?.gesture).toLowerCase())) {
+            out = { gesture: String(obj.gesture).toLowerCase(), reason: String(obj.reason || '').slice(0, 80) };
+          }
+        } catch {}
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify(out));
+      } catch (err) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ gesture: 'invalid', reason: err.message }));
+      }
+    }
+
     // API: Optional Server-Side Visitor Log Sync
     if (path === '/api/visitors' && req.method === 'GET') {
       const list = await loadVisitors();
