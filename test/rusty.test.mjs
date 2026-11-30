@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateCommand, parseGeminiResponse, buildGeminiSystemPrompt } from '../public/brain.mjs';
 import { pickTriviaRound, playRps } from '../public/games.mjs';
-import { createRelayServer } from '../server.mjs';
+import { createRelayServer } from '../relay.mjs';
 
 test('Rusty 2.0 extended commands validate properly and reject malformed inputs', () => {
   assert.equal(validateCommand({ action: 'speak', text: 'Welcome to Xenith!', emotion: 'happy' }), true);

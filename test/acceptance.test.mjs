@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { matchPhrase } from '../public/brain.mjs';
-import { createRelayServer } from '../server.mjs';
+import { createRelayServer } from '../relay.mjs';
 test('the requested hi greeting replies Hi! How are you?',()=>{
  assert.equal(matchPhrase('hi').text.toLowerCase(),'hi! how are you?');
 });

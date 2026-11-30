@@ -7,7 +7,7 @@ import { once } from 'node:events';
 import WebSocket from 'ws';
 
 async function fixture(t, options = {}) {
-  const { createRelayServer } = await import('../server.mjs');
+  const { createRelayServer } = await import('../relay.mjs');
   const publicDir = await mkdtemp(join(tmpdir(), 'robot-relay-'));
   await writeFile(join(publicDir, 'index.html'), '<h1>Robot fixture</h1>');
   await writeFile(join(publicDir, 'app.js'), 'console.log("robot")');
