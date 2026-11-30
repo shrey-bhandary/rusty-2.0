@@ -151,13 +151,13 @@ if (controller) {
             <div class="joystick-pad" id="joystickPad" aria-label="Robot drive joystick">
               <div class="joystick-knob" id="joystickKnob"></div>
             </div>
-            <div class="help" id="driveReadout">L: 0 · R: 0 (Drag or WASD / Arrows)</div>
+            <div class="help" id="driveReadout">L: 0 · R: 0</div>
           </div>
           <div class="field">
-            <label for="btProtocol">ESP32 Command Format</label>
+            <label for="btProtocol">Command Format</label>
             <select id="btProtocol">
-              <option value="fblrs">Single Letter (F / B / L / R / S — Serial BT default)</option>
-              <option value="diff">Differential PWM (D:left,right / STOP)</option>
+              <option value="fblrs">F / B / L / R / S (Serial BT)</option>
+              <option value="diff">D:left,right (PWM)</option>
             </select>
           </div>
           <div class="field">
@@ -174,7 +174,7 @@ if (controller) {
             <button class="ble-mode" data-mode="wander" style="flex:1">Wander</button>
             <button class="ble-mode" data-mode="idle" style="flex:1">Idle</button>
           </div>
-          <button id="estopBtn" class="estop-btn">STOP (SPACE)</button>
+          <button id="estopBtn" class="estop-btn">STOP</button>
         </section>
         <section class="card">
           <div class="section-title"><h2>Serial Terminal Send</h2><span class="eyebrow">TEST RAW</span></div>

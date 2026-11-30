@@ -1,6 +1,6 @@
 /* Only the static application shell is cached. Pairing, tokens, commands, API calls and
    WebSocket traffic never pass through this cache. */
-const CACHE = 'rusty-shell-v6-voice-ui';
+const CACHE = 'rusty-shell-v7-mobile-fix';
 const SHELL = [
   '/', '/index.html', '/app.mjs', '/brain.mjs', '/voice.mjs', '/ble.mjs', '/games.mjs', '/visitors.mjs',
   '/style.css', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'
