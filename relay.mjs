@@ -146,7 +146,7 @@ export function createRelayServer({
         ];
 
         const geminiRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=${encodeURIComponent(apiKey)}`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -186,7 +186,7 @@ export function createRelayServer({
         if (!text || !apiKey) { res.writeHead(503, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: 'TTS unavailable' })); }
 
         const ttsRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(apiKey)}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateContent?key=${encodeURIComponent(apiKey)}`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -253,7 +253,7 @@ export function createRelayServer({
       res.setHeader('Content-Type', 'application/json');
       return res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ ok: true }));
     }
-    if (path === '/' || path === '/control') path = '/index.html';
+    if (path === '/' || path === '/admin' || path === '/control') path = '/index.html';
     const target = resolve(root, '.' + path);
     if (!target.startsWith(root + sep) || path.includes('\\') || path.includes('\0')) { res.writeHead(403); return res.end(); }
     try {

@@ -14,7 +14,7 @@ import {
 import { pickTriviaRound, playRps, WHEEL_SLICES } from './games.mjs';
 
 const $ = selector => document.querySelector(selector);
-const controller = /^\/control(?:\/|$)/.test(location.pathname);
+const controller = /^\/(?:admin|control)(?:\/|$)/.test(location.pathname);
 
 const store = {
   get(key, fallback = '') {
@@ -109,50 +109,50 @@ const settingFields = prefix => `
 // CONTROLLER MODE (/control) — 4-Tab Mobile Admin Center + BLE + Visitor DB
 // ============================================================================
 if (controller) {
-  document.title = 'Rusty 2.0 — Control Center';
+  document.title = 'Rusty 2.0 — Admin';
   $('#app').innerHTML = `
     <main class="remote">
       <header class="remote-header">
         ${brand}
         <div class="status-strip">
-          <span class="pill" id="blePill"><i class="dot"></i>BLE Off</span>
-          <span class="pill" id="connection"><i class="dot"></i>Connecting</span>
+          <span class="pill" id="blePill"><i class="dot"></i>BLE OFF</span>
+          <span class="pill" id="connection"><i class="dot"></i>CONNECTING</span>
         </div>
       </header>
 
       <!-- TAB 1: DRIVE (OFFLINE BLE) -->
       <div id="tab-drive" class="tab-panel" hidden>
         <section class="card">
-          <div class="section-title"><h2>ESP32 Bluetooth Drive</h2><span class="eyebrow">100% OFFLINE BLE</span></div>
-          <div class="button-row" style="margin-bottom:12px">
-            <button id="bleConnectBtn" class="primary" style="flex:1">Connect ESP32 Bluetooth</button>
+          <div class="section-title"><h2>Bluetooth Drive</h2><span class="eyebrow">OFFLINE BLE</span></div>
+          <div class="button-row" style="margin-bottom:10px">
+            <button id="bleConnectBtn" class="primary" style="flex:1">Connect ESP32</button>
             <button id="bleDisconnectBtn" hidden>Disconnect</button>
           </div>
-          <p class="help" id="bleStatusText">Pair directly to your ESP32 over Bluetooth—no Wi-Fi or PC needed.</p>
+          <p class="help" id="bleStatusText">Direct Bluetooth link to ESP32. Works offline.</p>
           <div class="joystick-wrap">
             <div class="joystick-pad" id="joystickPad" aria-label="Robot drive joystick">
               <div class="joystick-knob" id="joystickKnob"></div>
             </div>
-            <div class="help" id="driveReadout">L: 0 · R: 0 (Drag joystick or use WASD / Arrows)</div>
+            <div class="help" id="driveReadout">L: 0 · R: 0 (Drag or WASD / Arrows)</div>
           </div>
           <div class="field">
             <label class="volume-label" for="speedCap">Speed limit <output id="speedCapVal">70%</output></label>
             <input id="speedCap" type="range" min="0.25" max="1" step="0.05" value="0.7">
           </div>
-          <div class="button-row" style="margin:12px 0">
-            <button class="ble-gesture" data-gesture="wave" style="flex:1">👋 Wave</button>
-            <button class="ble-gesture" data-gesture="celebrate" style="flex:1">🙌 Celebrate</button>
-            <button class="ble-gesture" data-gesture="shrug" style="flex:1">🤷 Shrug</button>
+          <div class="button-row" style="margin:10px 0">
+            <button class="ble-gesture" data-gesture="wave" style="flex:1">Wave</button>
+            <button class="ble-gesture" data-gesture="celebrate" style="flex:1">Celebrate</button>
+            <button class="ble-gesture" data-gesture="shrug" style="flex:1">Shrug</button>
           </div>
-          <div class="button-row" style="margin-bottom:14px">
+          <div class="button-row" style="margin-bottom:12px">
             <button class="ble-mode" data-mode="remote" style="flex:1">Remote</button>
             <button class="ble-mode" data-mode="wander" style="flex:1">Wander</button>
             <button class="ble-mode" data-mode="idle" style="flex:1">Idle</button>
           </div>
-          <button id="estopBtn" class="estop-btn">EMERGENCY STOP (SPACE)</button>
+          <button id="estopBtn" class="estop-btn">STOP (SPACE)</button>
         </section>
         <section class="card">
-          <div class="section-title"><h2>ESP32 BLE UUID Settings</h2><span class="eyebrow">ADVANCED</span></div>
+          <div class="section-title"><h2>BLE UUID Config</h2><span class="eyebrow">ESP32</span></div>
           <div class="field"><label for="blePrefix">Device Name Prefix</label><input id="blePrefix" type="text" placeholder="Rusty"></div>
           <div class="field"><label for="bleService">Service UUID</label><input id="bleService" type="text"></div>
           <div class="field"><label for="bleTx">Write (TX) Characteristic UUID</label><input id="bleTx" type="text"></div>
@@ -163,117 +163,116 @@ if (controller) {
       <!-- TAB 2: FACE & TALK -->
       <div id="tab-face" class="tab-panel">
         <section class="card pair-card">
-          <div class="section-title"><h2>Pair iPad Face</h2><span class="eyebrow">LIVE SYNC</span></div>
+          <div class="section-title"><h2>Pair Face</h2><span class="eyebrow">LINK</span></div>
           <form id="joinForm">
             <div class="pair-form">
-              <input id="pairCode" type="text" maxlength="12" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="CODE FROM IPAD" required>
+              <input id="pairCode" type="text" maxlength="12" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="CODE" required>
               <button class="primary" type="submit">Connect</button>
             </div>
           </form>
-          <p class="help" id="pairHelp">Open Rusty on your iPad → Settings to see the pairing code.</p>
+          <p class="help" id="pairHelp">Double-tap the iPad face to view its pairing code.</p>
           <p class="error" id="remoteError" role="alert"></p>
           <div class="status-box">
             <span id="preview" class="mini-face neutral" aria-hidden="true"></span>
             <div class="status-copy">
               <strong id="robotStatus">Not connected</strong>
-              <span id="lastPhrase">Waiting for Rusty face</span>
+              <span id="lastPhrase">Idle</span>
             </div>
           </div>
         </section>
 
         <section class="card">
-          <div class="section-title"><h2>Type-to-Speak (Wizard of Oz)</h2><span class="eyebrow">CUSTOM LINE</span></div>
+          <div class="section-title"><h2>Speak</h2><span class="eyebrow">MANUAL</span></div>
           <form id="customSpeakForm" style="display:grid;gap:8px">
-            <input id="customSpeakInput" type="text" maxlength="380" placeholder="Type anything for Rusty to say right now…">
+            <input id="customSpeakInput" type="text" maxlength="380" placeholder="Type message for Rusty to speak…">
             <div class="row">
               <select id="customSpeakEmotion" style="flex:1">
-                ${EMOTIONS.map(e => `<option value="${e}">${title(e)} face</option>`).join('')}
+                ${EMOTIONS.map(e => `<option value="${e}">${title(e)}</option>`).join('')}
               </select>
-              <button class="primary" type="submit">Speak Now</button>
+              <button class="primary" type="submit">Speak</button>
             </div>
           </form>
-          <div class="status-box" style="margin-top:12px">
+          <div class="status-box" style="margin-top:10px">
             <div class="status-copy">
-              <strong>Live Conversation</strong>
-              <span id="liveChatFeed">No conversation yet.</span>
+              <strong>Transcript</strong>
+              <span id="liveChatFeed">No messages yet.</span>
             </div>
           </div>
         </section>
 
         <section class="card">
-          <div class="section-title"><h2>Expressions</h2><span class="eyebrow">10 MOODS</span></div>
+          <div class="section-title"><h2>Expressions</h2><span class="eyebrow">10</span></div>
           <div class="expression-grid">
             ${EMOTIONS.map(e => `<button class="emotion-button" data-emotion="${e}" aria-pressed="${e === 'neutral'}"><span class="mini-face ${e}" aria-hidden="true"></span>${title(e)}</button>`).join('')}
           </div>
         </section>
 
         <section class="card">
-          <div class="section-title"><h2>Quick Phrases</h2><span class="eyebrow">TAP TO SPEAK</span></div>
+          <div class="section-title"><h2>Phrases</h2><span class="eyebrow">PRESETS</span></div>
           <div class="phrase-grid">
-            ${PHRASES.map(p => `<button class="phrase-button" data-phrase="${p.id}" title="${esc(p.text)}"><span>${names[p.id] || p.id}</span><span aria-hidden="true">↗</span></button>`).join('')}
+            ${PHRASES.map(p => `<button class="phrase-button" data-phrase="${p.id}" title="${esc(p.text)}"><span>${names[p.id] || p.id}</span></button>`).join('')}
           </div>
-          <p id="commandNote" class="live-note" role="status">Pair with your iPad to control Rusty’s face.</p>
+          <p id="commandNote" class="live-note" role="status"></p>
         </section>
 
         <section class="card">
-          <div class="section-title"><h2>Voice & Preferences</h2><span class="eyebrow">SWITCH VOICES</span></div>
+          <div class="section-title"><h2>Voice & Settings</h2><span class="eyebrow">AUDIO</span></div>
           <div class="field">
             <label for="remoteVoiceEngine">Voice Engine</label>
             <select id="remoteVoiceEngine">
               <option value="system">System Voice (Offline)</option>
-              <option value="custom">My Recorded Voice Clips (Offline)</option>
-              <option value="gemini">Gemini AI Voice (Online + Fallback)</option>
+              <option value="custom">Custom Uploaded Voice (Offline)</option>
+              <option value="gemini">Gemini Voice (Online + Fallback)</option>
             </select>
           </div>
           <div class="field">
-            <label for="remoteGeminiVoice">Gemini AI Voice Preset</label>
+            <label for="remoteGeminiVoice">Gemini Voice</label>
             <select id="remoteGeminiVoice">
               ${GEMINI_VOICES.map(v => `<option value="${v}">${v}</option>`).join('')}
             </select>
           </div>
           <div class="field">
-            <label class="volume-label" for="remotePitch">Voice pitch <output id="remotePitchVal">1.08</output></label>
+            <label class="volume-label" for="remotePitch">Pitch <output id="remotePitchVal">1.08</output></label>
             <input id="remotePitch" type="range" min="0.5" max="1.8" step="0.04" value="1.08">
           </div>
           <div class="field">
-            <label class="volume-label" for="remoteRate">Speaking speed <output id="remoteRateVal">0.94</output></label>
+            <label class="volume-label" for="remoteRate">Speed <output id="remoteRateVal">0.94</output></label>
             <input id="remoteRate" type="range" min="0.6" max="1.5" step="0.04" value="0.94">
           </div>
           ${settingFields('remote')}
-          <button class="stop" id="stop">Stop speaking</button>
+          <button class="stop" id="stop">Stop Speaking</button>
         </section>
       </div>
 
       <!-- TAB 3: GAMES & PR -->
       <div id="tab-pr" class="tab-panel" hidden>
         <section class="card">
-          <div class="section-title"><h2>Xenith PR Overlays</h2><span class="eyebrow">IPAD SCREEN</span></div>
+          <div class="section-title"><h2>Screen Overlays</h2><span class="eyebrow">PR</span></div>
           <div class="stage-grid">
-            <button class="primary" data-overlay="qr">📱 Show Insta QR</button>
-            <button data-overlay="photo">📸 Photo Pose (3-2-1)</button>
-            <button data-overlay="schedule">📅 Fest Schedule</button>
-            <button data-overlay="none">✨ Clear Screen</button>
+            <button class="primary" data-overlay="qr">Instagram QR</button>
+            <button data-overlay="photo">Photo Pose (3-2-1)</button>
+            <button data-overlay="schedule">Fest Schedule</button>
+            <button data-overlay="none">Clear Screen</button>
           </div>
         </section>
         <section class="card">
-          <div class="section-title"><h2>Launch Mini-Games & Fun</h2><span class="eyebrow">OFFLINE GAMES</span></div>
+          <div class="section-title"><h2>Games & Jokes</h2><span class="eyebrow">OFFLINE</span></div>
           <div class="stage-grid">
-            <button data-game="trivia">🧠 Xenith Trivia</button>
-            <button data-game="rps">✊ Rock Paper Scissors</button>
-            <button data-game="reaction">⚡ Reaction Tap</button>
-            <button data-game="wheel">🎡 Spin the Wheel</button>
-            <button id="randomJokeBtn">😂 Random Joke</button>
-            <button id="randomRoastBtn">🔥 Friendly Roast</button>
+            <button data-game="trivia">Trivia</button>
+            <button data-game="rps">Rock Paper Scissors</button>
+            <button data-game="reaction">Reaction Tap</button>
+            <button data-game="wheel">Spin Wheel</button>
+            <button id="randomJokeBtn">Random Joke</button>
+            <button id="randomRoastBtn">Friendly Roast</button>
             <button data-game="none">Close Game</button>
           </div>
         </section>
         <section class="card">
-          <div class="section-title"><h2>Instant Visitor Shoutout</h2><span class="eyebrow">INSTAGRAM GROWTH</span></div>
+          <div class="section-title"><h2>Visitor Shoutout</h2><span class="eyebrow">NAME</span></div>
           <form id="shoutoutForm" class="pair-form">
-            <input id="shoutoutName" type="text" placeholder="Visitor name (e.g. Riya)" style="text-transform:none;letter-spacing:0" required>
-            <button class="primary" type="submit">📣 Shoutout</button>
+            <input id="shoutoutName" type="text" placeholder="Visitor name" style="text-transform:none;letter-spacing:0" required>
+            <button class="primary" type="submit">Shoutout</button>
           </form>
-          <p class="help">Rusty switches to Heart Eyes, waves (if BLE connected), and thanks them by name!</p>
         </section>
       </div>
 
@@ -281,23 +280,23 @@ if (controller) {
       <div id="tab-visitors" class="tab-panel" hidden>
         <div class="stats-grid">
           <div class="stat-box"><div class="stat-num" id="statTotal">0</div><div class="stat-lbl">Visitors</div></div>
-          <div class="stat-box"><div class="stat-num" id="statFollowers">0</div><div class="stat-lbl">Insta Follows</div></div>
+          <div class="stat-box"><div class="stat-num" id="statFollowers">0</div><div class="stat-lbl">Follows</div></div>
           <div class="stat-box"><div class="stat-num" id="statTopScore">0</div><div class="stat-lbl">Top Score</div></div>
         </div>
         <section class="card">
-          <div class="section-title"><h2>Log Visitor</h2><span class="eyebrow">OFFLINE DB</span></div>
-          <form id="visitorForm" style="display:grid;gap:9px">
-            <input id="vName" type="text" placeholder="Visitor Name *" required>
+          <div class="section-title"><h2>Log Visitor</h2><span class="eyebrow">LOCAL DB</span></div>
+          <form id="visitorForm" style="display:grid;gap:8px">
+            <input id="vName" type="text" placeholder="Name *" required>
             <div class="row">
               <input id="vCollege" type="text" placeholder="College / Dept">
               <input id="vInsta" type="text" placeholder="@instagram">
             </div>
             <div class="row">
-              <input id="vScore" type="number" placeholder="Game score (opt)" style="max-width:160px">
-              <label class="setting" style="margin:0;flex:1" for="vFollowed">Followed Insta?<input id="vFollowed" type="checkbox"></label>
+              <input id="vScore" type="number" placeholder="Score (opt)" style="max-width:140px">
+              <label class="setting" style="margin:0;flex:1" for="vFollowed">Followed Insta<input id="vFollowed" type="checkbox"></label>
             </div>
-            <input id="vNotes" type="text" placeholder="Notes (interested event, VIP, etc.)">
-            <button class="primary" type="submit">+ Save Visitor</button>
+            <input id="vNotes" type="text" placeholder="Notes">
+            <button class="primary" type="submit">Save Visitor</button>
           </form>
         </section>
         <section class="card">
@@ -305,17 +304,17 @@ if (controller) {
             <h2>Visitor Log</h2>
             <button id="exportCsvBtn" class="small-btn primary">Export CSV</button>
           </div>
-          <input id="visitorSearch" type="text" placeholder="Search name, college, or @handle…">
-          <div id="visitorList" style="margin-top:10px"></div>
+          <input id="visitorSearch" type="text" placeholder="Search…">
+          <div id="visitorList" style="margin-top:8px"></div>
         </section>
       </div>
     </main>
 
-    <nav class="tab-bar" aria-label="Control sections">
-      <button class="tab-btn" data-tab="drive"><span class="tab-icon">🕹️</span>Drive</button>
-      <button class="tab-btn active" data-tab="face"><span class="tab-icon">🤖</span>Face</button>
-      <button class="tab-btn" data-tab="pr"><span class="tab-icon">🎮</span>Games/PR</button>
-      <button class="tab-btn" data-tab="visitors"><span class="tab-icon">📋</span>Visitors</button>
+    <nav class="tab-bar" aria-label="Admin sections">
+      <button class="tab-btn" data-tab="drive">Drive</button>
+      <button class="tab-btn active" data-tab="face">Face</button>
+      <button class="tab-btn" data-tab="pr">Games / PR</button>
+      <button class="tab-btn" data-tab="visitors">Visitors</button>
     </nav>
   `;
 
@@ -506,9 +505,9 @@ if (controller) {
               ${v.notes ? `<div class="visitor-meta">${esc(v.notes)}</div>` : ''}
             </div>
             <div class="visitor-actions">
-              <button class="small-btn" data-toggle-follow="${v.id}" title="Toggle Instagram follow">${v.followed ? '✓' : '+IG'}</button>
-              <button class="small-btn primary" data-shout="${esc(v.name)}" title="Shoutout on Rusty">📣</button>
-              <button class="small-btn danger" data-del-visitor="${v.id}" title="Delete">✕</button>
+              <button class="small-btn" data-toggle-follow="${v.id}" title="Toggle Instagram follow">${v.followed ? 'Followed' : '+IG'}</button>
+              <button class="small-btn primary" data-shout="${esc(v.name)}" title="Shoutout on Rusty">Shout</button>
+              <button class="small-btn danger" data-del-visitor="${v.id}" title="Delete">X</button>
             </div>
           </div>`).join('')
       : '<p class="help">No visitors logged yet. Add your first Xenith visitor above!</p>';
@@ -573,43 +572,25 @@ else {
         </svg>
       </div>
 
-      <header class="face-header row">
-        ${brand}
-        <button id="openSettings" class="icon-btn" aria-label="Open robot settings" title="Open robot settings">${gear}</button>
-      </header>
-
-      <div class="orientation-note">Best in landscape on iPad.</div>
-      <div class="face-caption hidden" id="faceCaption"></div>
       <section class="face-stage hidden" id="faceStage"></section>
       <div class="photo-frame hidden" id="photoFrame">
         <span class="photo-badge">#XENITHFEST · #RUSTY2</span>
         <div class="photo-count" id="photoCount"></div>
         <span class="photo-badge" style="align-self:flex-end" id="photoHandle">@xenith.xaviers</span>
       </div>
-
-      <div class="face-dock" id="faceDock">
-        <button class="dock-btn" id="dockTalk">🎤 Talk</button>
-        <button class="dock-btn" id="dockJoke">😂 Joke</button>
-        <button class="dock-btn" id="dockPlay">🎮 Play</button>
-        <button class="dock-btn" id="dockPhoto">📸 Selfie</button>
-        <button class="dock-btn" id="dockQr">📱 Follow Us</button>
-      </div>
-
-      <footer class="face-footer">
-        <span id="faceStatus">RUSTY 2.0 · XENITH FEST</span>
-        <button id="settingsHint">Double-tap face for settings</button>
-      </footer>
+      <span id="faceStatus" hidden></span>
+      <button id="openSettings" hidden aria-label="Open robot settings"></button>
     </main>
 
     <aside class="drawer" id="settings" hidden aria-label="Robot settings">
       <div class="row"><h2>Rusty 2.0 Settings</h2><button class="icon-btn" id="closeSettings" aria-label="Close settings">${closeSvg}</button></div>
 
       <section>
-        <span class="eyebrow">PAIR PHONE CONTROL CENTER</span>
+        <span class="eyebrow">PAIR ADMIN PANEL</span>
         <div class="code" id="pairingCode">— — —</div>
         <p class="help" id="relayStatus">Connecting to relay… The face works 100% offline.</p>
-        <a id="controlLink" href="/control" target="_blank" rel="noopener">Open phone control center ↗</a>
-        <p class="help" style="margin-top:6px">Phone URL: <span id="controlAddress"></span></p>
+        <a id="controlLink" href="/admin" target="_blank" rel="noopener">Open /admin panel ↗</a>
+        <p class="help" style="margin-top:6px">Admin URL: <span id="controlAddress"></span></p>
       </section>
 
       <section>
@@ -704,11 +685,10 @@ else {
     </div>
   `;
 
-  $('#controlAddress').textContent = `${location.origin}/control`;
+  $('#controlAddress').textContent = `${location.origin}/admin`;
   const openSettings = () => { $('#settings').hidden = false; $('#closeSettings').focus(); refreshVoiceLists(); };
   $('#openSettings').onclick = openSettings;
-  $('#settingsHint').onclick = openSettings;
-  $('#closeSettings').onclick = () => { $('#settings').hidden = true; $('#openSettings').focus(); };
+  $('#closeSettings').onclick = () => { $('#settings').hidden = true; };
 
   let previousTap = 0;
   $('#face').addEventListener('pointerup', () => {
@@ -718,7 +698,10 @@ else {
     previousTap = now;
   });
   $('#face').addEventListener('dblclick', openSettings);
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#settings').hidden = true; });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') $('#settings').hidden = true;
+    if ((e.key === 's' || e.key === 'S') && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) openSettings();
+  });
 
   $('#start').onclick = () => {
     started = true;
@@ -830,44 +813,16 @@ else {
   $('#saveFestBtn').onclick = () => {
     store.set('geminiKey', $('#geminiKeyInput').value.trim());
     store.set('instaHandle', $('#instaHandleInput').value.trim());
-    $('#customClipStatus').textContent = 'Saved Gemini & PR settings!';
+    $('#customClipStatus').textContent = 'Saved AI & PR settings.';
     if (state.overlay === 'qr') renderOverlay('qr');
-  };
-
-  // Quick Face Dock Buttons (100% Offline Touchable by Visitors!)
-  $('#dockTalk').onclick = () => {
-    if (!started) { $('#start').click(); return; }
-    stopSpeech(); listeningWanted = true; micBlocked = false; startListening();
-    showCaption('Listening… ask me anything about Xenith!');
-  };
-  $('#dockJoke').onclick = () => {
-    if (!started) { started = true; $('#onboarding').hidden = true; }
-    const pick = randomItem(JOKES, jokeIdx); jokeIdx = pick.index;
-    speakText(pick.item, { emotion: 'smirk' });
-  };
-  $('#dockPlay').onclick = () => {
-    if (!started) { started = true; $('#onboarding').hidden = true; }
-    openGame(state.activeGame === 'none' ? 'trivia' : 'none');
-  };
-  $('#dockPhoto').onclick = () => {
-    if (!started) { started = true; $('#onboarding').hidden = true; }
-    renderOverlay(state.overlay === 'photo' ? 'none' : 'photo');
-  };
-  $('#dockQr').onclick = () => {
-    if (!started) { started = true; $('#onboarding').hidden = true; }
-    renderOverlay(state.overlay === 'qr' ? 'none' : 'qr');
   };
 }
 
 // ============================================================================
 // OVERLAYS & INTERACTIVE MINI-GAMES ON IPAD FACE
 // ============================================================================
-function showCaption(text) {
-  if (controller) return;
-  const el = $('#faceCaption');
-  if (!text) { el.classList.add('hidden'); return; }
-  el.textContent = text;
-  el.classList.remove('hidden');
+function showCaption() {
+  // Pure face screen: no text captions shown on the face
 }
 
 function setSplitMode(on) {
@@ -1117,7 +1072,7 @@ async function askGemini(userText) {
   if (apiKey) {
     try {
       const directRes = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=${encodeURIComponent(apiKey)}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1243,7 +1198,7 @@ function connect() {
       paired = true;
       $('#pairingCode').textContent = code;
       $('#relayStatus').textContent = 'Relay connected. Enter this code on your phone.';
-      $('#controlLink').href = `/control?code=${encodeURIComponent(code)}`;
+      $('#controlLink').href = `/admin?code=${encodeURIComponent(code)}`;
       publish();
     }
     if (message.type === 'joined' && controller) {
