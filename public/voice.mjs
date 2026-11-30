@@ -117,6 +117,8 @@ export function stopActiveAudio() {
   }
   if (activeAudio) {
     try {
+      activeAudio.ontimeupdate = null;
+      activeAudio.onplaying = null;
       activeAudio.onplay = null;
       activeAudio.onended = null;
       activeAudio.onerror = null;
@@ -138,13 +140,33 @@ export function stopActiveAudio() {
 function playBlob(blob, volume = 0.85, onStart = () => {}, onEnd = () => {}, onError = () => {}) {
   const url = URL.createObjectURL(blob);
   const audio = new Audio(url);
+  audio.preload = 'auto';
   audio.volume = Math.max(0, Math.min(1, volume));
   activeAudio = audio;
+  let started = false;
+  const fireStart = () => {
+    if (started) return;
+    started = true;
+    onStart();
+  };
   const cleanup = () => {
+    audio.ontimeupdate = null;
+    audio.onplaying = null;
+    audio.onended = null;
+    audio.onerror = null;
     URL.revokeObjectURL(url);
     if (activeAudio === audio) activeAudio = null;
   };
-  audio.onplay = () => { onStart(); };
+  // Fire onStart only when audio frames are actually outputting sound (currentTime > 0.02)
+  audio.ontimeupdate = () => {
+    if (audio.currentTime > 0.02) {
+      audio.ontimeupdate = null;
+      fireStart();
+    }
+  };
+  audio.onplaying = () => {
+    if (audio.currentTime > 0) fireStart();
+  };
   audio.onended = () => { cleanup(); onEnd(); };
   audio.onerror = () => { cleanup(); onError(); };
   audio.play().catch(() => { cleanup(); onError(); });
