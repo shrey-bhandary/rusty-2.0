@@ -697,11 +697,7 @@ else {
       </section>
 
       <section>
-        <h2>Gemini AI & Fest PR</h2>
-        <div class="field">
-          <label for="geminiKeyInput">Gemini API Key (optional if set on server)</label>
-          <input id="geminiKeyInput" type="password" placeholder="AIza…" value="${esc(store.get('geminiKey', ''))}">
-        </div>
+        <h2>Fest PR</h2>
         <div class="field">
           <label for="instaHandleInput">Fest Instagram Handle</label>
           <input id="instaHandleInput" type="text" value="${esc(getFestConfig().instagramHandle)}">
@@ -710,7 +706,7 @@ else {
           <label for="qrUploadInput">Upload Offline Instagram QR Image (optional)</label>
           <input id="qrUploadInput" type="file" accept="image/*">
         </div>
-        <button id="saveFestBtn" class="primary" style="width:100%">Save AI & PR Settings</button>
+        <button id="saveFestBtn" class="primary" style="width:100%">Save PR Settings</button>
       </section>
 
       <section>
@@ -873,9 +869,8 @@ else {
     reader.readAsDataURL(file);
   };
   $('#saveFestBtn').onclick = () => {
-    store.set('geminiKey', $('#geminiKeyInput').value.trim());
     store.set('instaHandle', $('#instaHandleInput').value.trim());
-    $('#customClipStatus').textContent = 'Saved AI & PR settings.';
+    $('#customClipStatus').textContent = 'Saved PR settings.';
     if (state.overlay === 'qr') renderOverlay('qr');
   };
 }
