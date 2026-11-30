@@ -1,0 +1,7 @@
+{
+  "outputDirectory": "public",
+  "rewrites": [
+    { "source": "/control", "destination": "/index.html" },
+    { "source": "/control/(.*)", "destination": "/index.html" }
+  ]
+}

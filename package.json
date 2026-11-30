@@ -1,0 +1,21 @@
+{
+  "name": "robot-face",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test",
+    "test:browser": "node qa/microphone.mjs && node qa/integration.mjs && node qa/offline.mjs",
+    "test:visual": "node qa/probe.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.1"
+  }
+}
